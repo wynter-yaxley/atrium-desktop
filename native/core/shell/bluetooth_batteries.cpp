@@ -1,5 +1,6 @@
 #include "shell/bluetooth_batteries.h"
 
+#include "shell/wireless_battery.h"
 #include "log.h"
 
 #include <cfgmgr32.h>
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
 #include <map>
 
 namespace atrium {
@@ -72,6 +74,23 @@ BluetoothKind KindOf(const Container& c)
     if (k.starts_with(L"Input.Mouse") || k.starts_with(L"Input.Touchpad") || c.mouse)
         return BluetoothKind::Mouse;
     return BluetoothKind::Other;
+}
+
+// The same physical device under two names: Windows' friendly name and the
+// monitor's. Case and spacing differ between them, so compare loosely.
+bool SameDevice(const std::wstring& a, const std::wstring& b)
+{
+    auto key = [](const std::wstring& s) {
+        std::wstring k;
+        for (wchar_t c : s)
+            if (c != L' ' && c != L'-' && c != L'_')
+                k += wchar_t(towlower(c));
+        return k;
+    };
+    const std::wstring ka = key(a), kb = key(b);
+    if (ka.empty() || kb.empty())
+        return false;
+    return ka == kb || ka.find(kb) != std::wstring::npos || kb.find(ka) != std::wstring::npos;
 }
 
 } // namespace
@@ -180,6 +199,12 @@ void BluetoothBatteries::Run()
                 return;
         }
         std::vector<BluetoothBattery> now = ReadBluetoothBatteries();
+        // The monitor's devices join the list: Windows has no battery property for a
+        // peripheral behind a USB receiver, and some vendor protocols hide it too.
+        for (BluetoothBattery& extra : ReadWirelessBatteries())
+            if (std::ranges::none_of(now, [&](const BluetoothBattery& b) { return SameDevice(b.name, extra.name); }))
+                now.push_back(std::move(extra));
+        std::ranges::sort(now, [](const BluetoothBattery& a, const BluetoothBattery& b) { return a.name < b.name; });
         bool changed;
         {
             std::lock_guard g(lock_);

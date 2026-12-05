@@ -148,6 +148,7 @@ add_library(atrium_core_lib STATIC
     ui/window_snapshot.cpp
     shell/weather.cpp
     shell/bluetooth_batteries.cpp
+    shell/wireless_battery.cpp
     shell/network_monitor.cpp
     shell/logon_task.cpp
     ui/window_peek.cpp

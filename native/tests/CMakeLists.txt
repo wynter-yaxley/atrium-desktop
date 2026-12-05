@@ -65,6 +65,7 @@ add_executable(atrium_unit_tests
     tray_match.cpp
     tray_protocol.cpp
     weather.cpp
+    wireless_battery.cpp
     widget_refresh.cpp
     win_key.cpp
     win32_path.cpp
