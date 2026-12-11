@@ -17,6 +17,7 @@
 #include "render/music_bars.h"
 #include "shell/displays.h"
 #include "shell/weather.h"
+#include "shell/network_monitor.h"
 #include "status.h"
 #include "ui/surface.h"
 
@@ -263,6 +264,7 @@ private:
     bool musicShown_ = false;
     std::wstring musicTip_;
     MusicBars musicBars_;
+    NetworkMonitor net_; // the live rate, sampled off the clock timer
     double musicMs_ = 0; // the bars' last step (ClockMs)
     std::wstring clock_;
     winrt::com_ptr<IDWriteFactory> dwrite_; // measuring the titles
