@@ -479,8 +479,9 @@ namespace {
 // The desktop's view: under Progman, or under the WorkerW Explorer puts behind it for a slideshow.
 HWND DesktopView()
 {
-    if (HWND view = FindWindowExW(FindWindowW(L"Progman", nullptr), nullptr, L"SHELLDLL_DefView", nullptr))
-        return view;
+    if (const HWND progman = FindWindowW(L"Progman", nullptr))
+        if (const HWND view = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr))
+            return view;
     for (HWND w = FindWindowExW(nullptr, nullptr, L"WorkerW", nullptr); w; w = FindWindowExW(nullptr, w, L"WorkerW", nullptr))
         if (HWND view = FindWindowExW(w, nullptr, L"SHELLDLL_DefView", nullptr))
             return view;
@@ -489,26 +490,28 @@ HWND DesktopView()
 
 constexpr WPARAM kToggleDesktopIcons = 0x7402; // the view's “Show desktop icons” command
 
-} // namespace
-
-std::optional<bool> ReadDesktopIconsHidden()
+std::optional<bool> ReadDesktopIconsHidden(HWND view)
 {
-    const HWND view = DesktopView();
     const HWND icons = view ? FindWindowExW(view, nullptr, L"SysListView32", nullptr) : nullptr;
     if (!icons)
         return std::nullopt;
     return !IsWindowVisible(icons);
 }
 
+} // namespace
+
+std::optional<bool> ReadDesktopIconsHidden() { return ReadDesktopIconsHidden(DesktopView()); }
+
 bool SetDesktopIconsHidden(bool hidden)
 {
-    const std::optional<bool> now = ReadDesktopIconsHidden();
+    const HWND view = DesktopView();
+    const std::optional<bool> now = ReadDesktopIconsHidden(view);
     if (!now)
         return false;
     if (*now == hidden)
         return true;
     DWORD_PTR result = 0;
-    return SendMessageTimeoutW(DesktopView(), WM_COMMAND, kToggleDesktopIcons, 0, SMTO_ABORTIFHUNG, 2000, &result) != 0;
+    return SendMessageTimeoutW(view, WM_COMMAND, kToggleDesktopIcons, 0, SMTO_ABORTIFHUNG, 2000, &result) != 0;
 }
 
 } // namespace atrium

@@ -319,6 +319,14 @@ void ControlCenter::FlipDnd()
     });
 }
 
+void ControlCenter::QueueDesktopIconsHidden(bool hidden)
+{
+    slowWorker_.Post({}, [hidden] {
+        if (!SetDesktopIconsHidden(hidden))
+            Log(L"control: could not change desktop icon visibility");
+    });
+}
+
 void ControlCenter::FlipModule(const std::wstring& id)
 {
     if (const ModuleSpec* spec = Spec(id); spec && spec->action) {

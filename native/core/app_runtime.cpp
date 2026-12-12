@@ -461,6 +461,7 @@ AppMenuEnv MenuEnv()
         SetStageManager,
         [] { return g_app.gamePause.paused; },
         ResumeFromGamePause,
+        [](bool hidden) { g_app.control->QueueDesktopIconsHidden(hidden); },
     };
 }
 

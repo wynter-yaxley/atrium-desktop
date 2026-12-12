@@ -80,6 +80,7 @@ public:
     // mode, the desktop's icons) and the actions (a screenshot, a recording, the calculator, Settings).
     // buttonSize: a round module's diameter (controlButtonSize).
     void SetModules(std::vector<std::wstring> rows, int buttonSize);
+    void QueueDesktopIconsHidden(bool hidden);
 
     std::function<void()> onChanged; // volume, mute or the network changed: the bar's icon updates
     std::function<void(bool)> onStage; // Stage Manager's switch was pressed: on or off
