@@ -21,6 +21,7 @@
 #include "shell/desktop_agent_client.h"
 #include "shell/desktop_icons.h"
 #include "shell/feishu_source.h"
+#include "shell/keyboard_hook.h"
 #include "shell/jump_list.h"
 #include "shell/notification_listener.h"
 #include "shell/process_integrity.h"
@@ -547,6 +548,7 @@ void InitializeSubsystems(HINSTANCE instance, Settings& settings)
     g_app.trayPanel->onSystemTray = OpenTray;
     g_app.trayPanel->SetAttention(g_app.tasks->Snapshot(true));
     g_app.control = std::make_unique<ControlCenter>(instance);
+    g_app.desktopMouseWatcher = KeyboardHook::Instance().AddMouseDownWatcher(g_app.host, WM_DESKTOP_MOUSE_DOWN);
     g_app.control->onChanged = UpdateStatus, g_app.control->onStage = SetStageManager;
     g_app.start->onStatusRequest = UpdateStatus;
     g_app.calendar = std::make_unique<CalendarPanel>(instance);
@@ -686,6 +688,7 @@ void HandleAgentDropFilesMessage(LPARAM l)
 
 void ShutdownApp(HANDLE mutex, std::thread& startupThread)
 {
+    KeyboardHook::Instance().RemoveMouseDownWatcher(g_app.desktopMouseWatcher);
     g_app.desktopAgentStopping.store(true);
     g_app.displaysReady = false;
     ClearGamePauseWatch();

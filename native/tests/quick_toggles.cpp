@@ -9,6 +9,29 @@
 
 namespace atrium {
 
+TEST(DesktopDoubleClickTest, UsesWindowsTimeAndDistanceAndConsumesPairs)
+{
+    DesktopDoubleClick clicks;
+    const SIZE tolerance{2, 3};
+    EXPECT_FALSE(clicks.Press({-10, 50}, 100, 500, tolerance));
+    EXPECT_FALSE(clicks.Press({-10, 50}, 601, 500, tolerance));
+    EXPECT_FALSE(clicks.Press({-7, 50}, 620, 500, tolerance));
+    EXPECT_FALSE(clicks.Press({-7, 54}, 640, 500, tolerance));
+    const auto first = clicks.Press({-9, 51}, 1140, 500, tolerance);
+    EXPECT_EQ(first.value_or(POINT{}).x, -7);
+    EXPECT_EQ(first.value_or(POINT{}).y, 54);
+    EXPECT_FALSE(clicks.Press({-9, 51}, 1160, 500, tolerance));
+    clicks.Reset();
+    EXPECT_FALSE(clicks.Press({-9, 51}, 1180, 500, tolerance));
+}
+
+TEST(DesktopDoubleClickTest, MessageTimeMayWrap)
+{
+    DesktopDoubleClick clicks;
+    EXPECT_FALSE(clicks.Press({0, 0}, 0xfffffff0u, 500, {2, 2}));
+    EXPECT_TRUE(clicks.Press({0, 0}, 20, 500, {2, 2}));
+}
+
 struct EnergySaverInput {
     bool on = false;
     bool onAc = false;

@@ -327,6 +327,11 @@ void ControlCenter::QueueDesktopIconsHidden(bool hidden)
     });
 }
 
+void ControlCenter::DesktopDoubleClicked(POINT first, POINT second)
+{
+    slowWorker_.Post({}, [first, second] { ToggleDesktopIconsOnBackground(first, second); });
+}
+
 void ControlCenter::FlipModule(const std::wstring& id)
 {
     if (const ModuleSpec* spec = Spec(id); spec && spec->action) {

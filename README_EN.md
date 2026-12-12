@@ -198,6 +198,7 @@ More strip controls:
 2. Run `Atrium.exe`. The glass taskbar appears at the bottom of the screen; on first run it imports the apps pinned to the Windows taskbar.
 3. Double-click Atrium's tray icon, or right-click it and choose 外观设置… (Appearance settings…), to open the settings: material, size, pinned apps, notifications, widgets and the four modules' switches. Check for updates on the 关于 (About) page.
    Right-click the Atrium tray icon or an empty spot on the Atrium taskbar and choose **Hide desktop icons** or **Show desktop icons** to change the Windows desktop icon visibility.
+   You can also double-click an empty spot on the desktop to hide the icons and double-click again to show them.
 4. Right-click the tray icon and choose 退出 Atrium (Quit Atrium) to exit completely. Settings are kept in `%LOCALAPPDATA%\Atrium`. If you opted into Spotlight Enhanced Search, the optional `AtriumIndexer` service runs as `LocalSystem` from `%ProgramFiles%\Atrium\Indexer` and answers local queries over `\\.\pipe\AtriumIndexer`; you can turn it off in Settings or remove it during uninstall.
 
 > Upgrading from `v2.7.0` or earlier with custom files inside the install folder? Extract the new release to a fresh empty folder first — see [docs/UPGRADE-MIGRATION.md](docs/UPGRADE-MIGRATION.md).

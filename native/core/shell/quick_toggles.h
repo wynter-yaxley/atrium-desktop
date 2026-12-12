@@ -39,4 +39,18 @@ bool ReadAirplaneModeFast();
 std::optional<bool> ReadDesktopIconsHidden();
 bool SetDesktopIconsHidden(bool hidden);
 
+class DesktopDoubleClick {
+public:
+    // Return the first point of a completed pair. A third press starts a new pair.
+    std::optional<POINT> Press(POINT at, DWORD time, DWORD interval, SIZE tolerance);
+    void Reset() { first_.reset(); }
+
+private:
+    std::optional<POINT> first_;
+    DWORD time_ = 0;
+};
+
+bool IsDesktopIconSurface(HWND window);
+void ToggleDesktopIconsOnBackground(POINT first, POINT second);
+
 } // namespace atrium
