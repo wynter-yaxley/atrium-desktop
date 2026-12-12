@@ -83,6 +83,7 @@ struct AppState {
     HWND host = nullptr;
     UINT taskbarCreated = 0;
     bool trayAdded = false;
+    int desktopMouseWatcher = 0;
     std::unique_ptr<Bar> bar;
     std::vector<std::unique_ptr<Bar>> secondaryBars, drainingBars;
     Bar* activeBar = nullptr; // the last taskbar the pointer interacted with

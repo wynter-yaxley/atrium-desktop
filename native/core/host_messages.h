@@ -35,4 +35,6 @@ constexpr UINT WM_GAME_WATCH = WM_APP + 28;      // watched game process exited 
 constexpr UINT WM_JUMP_LIST_READY = WM_APP + 29; // lParam: async jump list payload ready for open GlassMenu
 constexpr UINT WM_OPEN_SETTINGS_QUEUED = WM_APP + 30; // host-owned queue wakeup for LifecycleServer open-settings
 
+constexpr UINT WM_DESKTOP_MOUSE_DOWN = WM_APP + 31;
+
 } // namespace atrium

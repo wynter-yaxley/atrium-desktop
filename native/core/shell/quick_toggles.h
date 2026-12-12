@@ -1,7 +1,6 @@
 // Quick system switches for the control centre: Energy saver, Dark mode and
-// Mobile hotspot (Night light, no longer one of its modules, is kept readable). Every call may block (registry, powrprof,
-// SendMessageTimeout, WinRT async): run them on a worker thread (MTA), never on
-// the UI thread.
+// Mobile hotspot (Night light, no longer one of its modules, is kept readable). These can block (registry, powrprof,
+// SendMessageTimeout, WinRT async): use a worker thread (MTA) unless noted otherwise.
 #pragma once
 
 #include <windows.h>
@@ -36,7 +35,22 @@ bool SetAirplaneMode(bool on);
 bool ReadAirplaneModeFast();
 
 // The desktop's icons hidden (Explorer's View > Show desktop icons off), as Explorer's own menu does it.
+// Reading only checks window state and is safe on the UI thread.
 std::optional<bool> ReadDesktopIconsHidden();
 bool SetDesktopIconsHidden(bool hidden);
+
+class DesktopDoubleClick {
+public:
+    // Return the first point of a completed pair. A third press starts a new pair.
+    std::optional<POINT> Press(POINT at, DWORD time, DWORD interval, SIZE tolerance);
+    void Reset() { first_.reset(); }
+
+private:
+    std::optional<POINT> first_;
+    DWORD time_ = 0;
+};
+
+bool IsDesktopIconSurface(HWND window);
+void ToggleDesktopIconsOnBackground(POINT first, POINT second);
 
 } // namespace atrium

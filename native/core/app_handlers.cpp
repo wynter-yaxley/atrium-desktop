@@ -17,6 +17,7 @@
 #include "shell/games.h"
 #include "shell/ime_status.h"
 #include "shell/notification_listener.h"
+#include "shell/quick_toggles.h"
 #include "shell/shell_taskbar.h"
 #include "shell/system_chrome.h"
 #include "shell/tray_model.h"
@@ -130,6 +131,19 @@ void PostMessengerCard(Messenger m, DWORD pid)
         g_app.messengerBadges.OnMessage(m, pid);
         HandleBadgesMessage();
     }
+}
+
+void HandleDesktopPress(WPARAM button, LPARAM position)
+{
+    static DesktopDoubleClick clicks;
+    const POINT at{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+    if (button != WM_LBUTTONDOWN || g_app.gamePause.paused || !IsDesktopIconSurface(WindowFromPoint(at))) {
+        clicks.Reset();
+        return;
+    }
+    const SIZE tolerance{GetSystemMetrics(SM_CXDOUBLECLK) / 2, GetSystemMetrics(SM_CYDOUBLECLK) / 2};
+    if (const auto first = clicks.Press(at, DWORD(GetMessageTime()), GetDoubleClickTime(), tolerance))
+        g_app.control->DesktopDoubleClicked(*first, at);
 }
 
 void HandleTrayCallback(WPARAM w, LPARAM l)
@@ -856,6 +870,7 @@ bool HandleUiAndStatusMessage(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT& resul
     switch (m) {
     case WM_UPDATE_READY: HandleUpdateReadyMessage(); return true;
     case WM_TRAY: HandleTrayCallback(w, l); return true;
+    case WM_DESKTOP_MOUSE_DOWN: HandleDesktopPress(w, l); return true;
     case WM_OPEN_SETTINGS:
     case WM_OPEN_SETTINGS_QUEUED:
         return DispatchOpenSettingsMessage(m, g_app.openSettingsQueue, [](bool quiet, const wchar_t* target) {

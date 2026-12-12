@@ -197,6 +197,8 @@ Windows 的桌面是几代设计叠起来的：任务栏、托盘、开始菜单
 1. 从 [Releases](https://github.com/wynter-yaxley/atrium-desktop/releases/latest) 下载 `Atrium-<版本>-win-x64.zip`，解压到任意文件夹。
 2. 运行 `Atrium.exe`。屏幕底部会出现玻璃任务栏，第一次运行时会导入 Windows 任务栏里固定的应用。
 3. 双击托盘里的 Atrium 图标，或右键选择“外观设置…”，打开设置中心。材质、尺寸、固定的应用、通知、小组件和四个模块的开关都在这里，“关于”页里可以检查更新。
+   右键点击 Atrium 托盘图标或任务栏空白处，选择“隐藏桌面图标”或“显示桌面图标”，可直接切换 Windows 桌面图标的显示状态。
+   也可以双击桌面空白处隐藏图标，再双击空白处即可恢复显示。
 4. 在托盘图标上右键，选择“退出 Atrium”即可完全退出。设置保存在 `%LOCALAPPDATA%\Atrium`。若曾开启可选的“聚焦增强搜索”，`AtriumIndexer` 服务以 `LocalSystem` 权限运行在 `%ProgramFiles%\Atrium\Indexer` 并通过命名管道 `\\.\pipe\AtriumIndexer` 仅响应本地查询，可在设置中心关闭或在卸载时一并移除。
 
 > 从 `v2.7.0` 及更早版本升级，且曾在安装目录存放过个人或自定义文件的用户，请先阅读 [docs/UPGRADE-MIGRATION.md](docs/UPGRADE-MIGRATION.md) 再完成首次迁移。

@@ -11,6 +11,7 @@
 #include "shell/folder_stacks.h"
 #include "shell/jump_list.h"
 #include "shell/quick_links.h"
+#include "shell/quick_toggles.h"
 #include "shell/shell_icon.h"
 #include "shell/shell_launch.h"
 #include "shell/shell_verbs.h"
@@ -69,6 +70,7 @@ enum MenuCmd : UINT {
     CmdRunAs,
     CmdProperties,
     CmdResumeGamePause,
+    CmdDesktopIcons,
 };
 constexpr int kCmdRecent = 2000;
 constexpr int kCmdExtra = 4000;
@@ -488,6 +490,7 @@ void ShowBarContextMenu(const AppMenuEnv& env, POINT pt)
     const bool barOn = env.barOn();
     const bool stageOn = env.stageOn ? env.stageOn() : (env.stage && env.stage->Enabled());
     const bool gamePaused = env.pausedForGame && env.pausedForGame();
+    const auto iconsHidden = ReadDesktopIconsHidden();
     std::vector<MenuEntry> entries;
     if (gamePaused && env.resumeFromGamePause) {
         entries.push_back({Tr(L"Resume Atrium (paused for game)"), CmdResumeGamePause});
@@ -496,6 +499,8 @@ void ShowBarContextMenu(const AppMenuEnv& env, POINT pt)
     entries.push_back({Tr(L"Appearance Settings…"), CmdSettings});
     entries.push_back({});
     entries.push_back({Tr(L"Show Desktop"), CmdDesktop});
+    if (iconsHidden && env.setDesktopIconsHidden)
+        entries.push_back({*iconsHidden ? Tr(L"Show desktop icons") : Tr(L"Hide desktop icons"), CmdDesktopIcons});
     entries.push_back({Tr(L"Task Manager"), CmdTaskManager});
     if (widgetsOn)
         entries.push_back({Tr(L"Add Widgets…"), CmdWidgets});
@@ -505,7 +510,7 @@ void ShowBarContextMenu(const AppMenuEnv& env, POINT pt)
     entries.push_back({Tr(L"Stage Manager"), CmdStage, stageOn});
     entries.push_back({});
     entries.push_back({Tr(L"Quit Atrium"), CmdExit});
-    env.menu->Open(std::move(entries), pt, BarMenuPlace(env.activeBar(), false), [env](int cmd) {
+    env.menu->Open(std::move(entries), pt, BarMenuPlace(env.activeBar(), false), [env, iconsHidden](int cmd) {
         switch (cmd) {
         case CmdResumeGamePause:
             if (env.resumeFromGamePause)
@@ -516,6 +521,10 @@ void ShowBarContextMenu(const AppMenuEnv& env, POINT pt)
         case CmdToggle: env.setBar(!env.barOn()); break;
         case CmdWidgetsModule: env.setWidgets(!env.widgetsOn()); break;
         case CmdDesktop: SendWinShortcut('D'); break;
+        case CmdDesktopIcons:
+            if (iconsHidden && env.setDesktopIconsHidden)
+                env.setDesktopIconsHidden(!*iconsHidden);
+            break;
         case CmdStage: env.setStage(!(env.stageOn ? env.stageOn() : (env.stage && env.stage->Enabled()))); break;
         case CmdTaskManager: LaunchShellAsync(L"open", L"taskmgr.exe"); break;
         case CmdExit: DestroyWindow(env.host); break;

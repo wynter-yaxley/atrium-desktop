@@ -5,6 +5,7 @@
 #include <powrprof.h>
 #include <powersetting.h>
 #include <roapi.h>
+#include <oleacc.h>
 #include <windows.networking.connectivity.h>
 #include <windows.networking.networkoperators.h>
 #include <wrl/client.h>
@@ -479,8 +480,9 @@ namespace {
 // The desktop's view: under Progman, or under the WorkerW Explorer puts behind it for a slideshow.
 HWND DesktopView()
 {
-    if (HWND view = FindWindowExW(FindWindowW(L"Progman", nullptr), nullptr, L"SHELLDLL_DefView", nullptr))
-        return view;
+    if (const HWND progman = FindWindowW(L"Progman", nullptr))
+        if (const HWND view = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr))
+            return view;
     for (HWND w = FindWindowExW(nullptr, nullptr, L"WorkerW", nullptr); w; w = FindWindowExW(nullptr, w, L"WorkerW", nullptr))
         if (HWND view = FindWindowExW(w, nullptr, L"SHELLDLL_DefView", nullptr))
             return view;
@@ -489,26 +491,79 @@ HWND DesktopView()
 
 constexpr WPARAM kToggleDesktopIcons = 0x7402; // the view's “Show desktop icons” command
 
-} // namespace
-
-std::optional<bool> ReadDesktopIconsHidden()
+std::optional<bool> ReadDesktopIconsHidden(HWND view)
 {
-    const HWND view = DesktopView();
     const HWND icons = view ? FindWindowExW(view, nullptr, L"SysListView32", nullptr) : nullptr;
     if (!icons)
         return std::nullopt;
     return !IsWindowVisible(icons);
 }
 
+} // namespace
+
+std::optional<bool> ReadDesktopIconsHidden() { return ReadDesktopIconsHidden(DesktopView()); }
+
+std::optional<POINT> DesktopDoubleClick::Press(POINT at, DWORD time, DWORD interval, SIZE tolerance)
+{
+    if (first_ && time - time_ <= interval && std::abs(first_->x - at.x) <= tolerance.cx && std::abs(first_->y - at.y) <= tolerance.cy) {
+        const auto first = first_;
+        Reset();
+        return first;
+    }
+    first_ = at;
+    time_ = time;
+    return std::nullopt;
+}
+
+bool IsDesktopIconSurface(HWND window)
+{
+    if (!window)
+        return false;
+    wchar_t cls[32]{};
+    GetClassNameW(window, cls, int(std::size(cls)));
+    if (wcscmp(cls, L"SysListView32") != 0 && wcscmp(cls, L"SHELLDLL_DefView") != 0)
+        return false;
+    const HWND view = DesktopView();
+    return view && (window == view || window == FindWindowExW(view, nullptr, L"SysListView32", nullptr));
+}
+
+void ToggleDesktopIconsOnBackground(POINT first, POINT second)
+{
+    const HWND view = DesktopView();
+    const auto hidden = ReadDesktopIconsHidden(view);
+    if (!hidden)
+        return;
+    const HWND target = *hidden ? view : FindWindowExW(view, nullptr, L"SysListView32", nullptr);
+    if (!target || WindowFromPoint(first) != target || WindowFromPoint(second) != target)
+        return;
+    if (!*hidden) {
+        // An icon (including its label) is a child element. Only the list itself is empty space.
+        ComPtr<IAccessible> list;
+        if (FAILED(AccessibleObjectFromWindow(target, DWORD(OBJID_CLIENT), IID_PPV_ARGS(&list))) || !list)
+            return;
+        for (POINT point : {first, second}) {
+            VARIANT hit{};
+            const HRESULT hr = list->accHitTest(point.x, point.y, &hit);
+            const bool background = hr == S_OK && hit.vt == VT_I4 && hit.lVal == CHILDID_SELF;
+            VariantClear(&hit);
+            if (!background)
+                return;
+        }
+    }
+    if (WindowFromPoint(second) == target && DesktopView() == view)
+        SetDesktopIconsHidden(!*hidden);
+}
+
 bool SetDesktopIconsHidden(bool hidden)
 {
-    const std::optional<bool> now = ReadDesktopIconsHidden();
+    const HWND view = DesktopView();
+    const std::optional<bool> now = ReadDesktopIconsHidden(view);
     if (!now)
         return false;
     if (*now == hidden)
         return true;
     DWORD_PTR result = 0;
-    return SendMessageTimeoutW(DesktopView(), WM_COMMAND, kToggleDesktopIcons, 0, SMTO_ABORTIFHUNG, 2000, &result) != 0;
+    return SendMessageTimeoutW(view, WM_COMMAND, kToggleDesktopIcons, 0, SMTO_ABORTIFHUNG, 2000, &result) != 0;
 }
 
 } // namespace atrium

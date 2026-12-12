@@ -319,6 +319,19 @@ void ControlCenter::FlipDnd()
     });
 }
 
+void ControlCenter::QueueDesktopIconsHidden(bool hidden)
+{
+    slowWorker_.Post({}, [hidden] {
+        if (!SetDesktopIconsHidden(hidden))
+            Log(L"control: could not change desktop icon visibility");
+    });
+}
+
+void ControlCenter::DesktopDoubleClicked(POINT first, POINT second)
+{
+    slowWorker_.Post({}, [first, second] { ToggleDesktopIconsOnBackground(first, second); });
+}
+
 void ControlCenter::FlipModule(const std::wstring& id)
 {
     if (const ModuleSpec* spec = Spec(id); spec && spec->action) {
