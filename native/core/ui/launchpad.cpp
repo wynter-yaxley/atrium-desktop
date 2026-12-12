@@ -115,6 +115,7 @@ void Launchpad::Open(RECT work, HWND previous)
     pageIconIds_ = PageIconIds(page_);
     loading_ = !pageIconIds_.empty() && !catalog_.IconsReady(pageIconIds_, iconPx_); // current page icons first
     surface_.SetRadius(Radius());
+    surface_.SetRegion({}); // Restore the full sheet before it becomes interactive.
     surface_.Show(rect, true, POINT{cx, cy}, false);
     if (mouseWatcherToken_ <= 0)
         mouseWatcherToken_ = KeyboardHook::Instance().AddMouseDownWatcher(surface_.Hwnd(), kOutsideClickMsg);
@@ -264,6 +265,9 @@ void Launchpad::Finish()
 {
     KillTimer(surface_.Hwnd(), kCloseTimer);
     closing_ = false;
+    // The topmost HWND survives closing and display changes. Drop its hit area
+    // once the fade ends, even when the sheet covered the entire monitor.
+    surface_.SetRegionNone();
     surface_.Hide(false); // the sheet has already faded
     catalog_.SetVisibleIcons(VisibleIconsOwner::Launchpad, {});
     askedIcons_.clear();
