@@ -777,6 +777,42 @@
                                                   Toggled="OnBarContentToggled" Flat="True" Note="An app with a new message hops a few times on the taskbar." />
                             </StackPanel>
                             <StackPanel>
+                                <TextBlock Text="Buoy notification" Style="{StaticResource SectionStyle}" />
+                                <local:ToggleTile x:Name="MoonriseSwitch" Title="Buoy while the bar is hidden" SwitchName="Buoy notification"
+                                                  Toggled="OnMoonriseToggled" Flat="True"
+                                                  Note="An app's icon rises from a thin sea at the Dock's screen edge like a buoy. Only while the Dock is hidden." />
+                                <local:ToggleTile x:Name="MoonriseGameHideSwitch" Title="Hide the buoy over games"
+                                                  SwitchName="Hide the Moonrise buoy over games"
+                                                  Toggled="OnMoonriseGameHideToggled" Flat="True"
+                                                  Note="Uses the same fullscreen-game list and game pause rule as the input method bubble." />
+                                <local:ToggleTile x:Name="MoonNoAutoFallSwitch" Title="Keep the buoy afloat"
+                                                  SwitchName="Keep the Moonrise buoy afloat"
+                                                  Toggled="OnMoonNoAutoFallToggled" Flat="True"
+                                                  Note="After the stable float the icon rests half-submerged, faintly visible, until you click it to open the app." />
+                                <StackPanel Style="{StaticResource FlatRowStyle}">
+                                    <TextBlock Text="Buoy quality" Style="{StaticResource RowTitleStyle}" />
+                                    <local:SegmentTrack>
+                                        <RadioButton x:Name="MoonQualityBalanced" GroupName="moonquality" Content="Balanced" Tag="balanced"
+                                                     Style="{StaticResource SegmentStyle}" Checked="OnMoonQualityChecked" />
+                                        <RadioButton x:Name="MoonQualityBest" GroupName="moonquality" Content="Best" Tag="best"
+                                                     Style="{StaticResource SegmentStyle}" Checked="OnMoonQualityChecked" />
+                                        <RadioButton x:Name="MoonQualityNone" GroupName="moonquality" Content="No effects" Tag="none"
+                                                     Style="{StaticResource SegmentStyle}" Checked="OnMoonQualityChecked" />
+                                    </local:SegmentTrack>
+                                </StackPanel>
+                                <StackPanel Style="{StaticResource FlatRowStyle}">
+                                    <TextBlock Text="Sea edge" Style="{StaticResource RowTitleStyle}" />
+                                    <local:SegmentTrack>
+                                        <RadioButton x:Name="MoonEdgeDock" GroupName="moonedge" Content="Follow Dock" Tag="dock"
+                                                     Style="{StaticResource SegmentStyle}" Checked="OnMoonEdgeChecked" />
+                                        <RadioButton x:Name="MoonEdgeBottom" GroupName="moonedge" Content="Screen bottom" Tag="bottom"
+                                                     Style="{StaticResource SegmentStyle}" Checked="OnMoonEdgeChecked" />
+                                    </local:SegmentTrack>
+                                </StackPanel>
+                                <local:ToggleTile x:Name="MoonClickThroughSwitch" Title="Click through the buoy" SwitchName="Click through the buoy"
+                                                  Toggled="OnMoonClickThroughToggled" Flat="True" />
+                            </StackPanel>
+                            <StackPanel>
                                 <Grid>
                                     <TextBlock Text="Popup" Style="{StaticResource SectionStyle}" />
                                     <Button Style="{StaticResource ResetButtonStyle}" Tag="notify" Click="OnGroupReset"
