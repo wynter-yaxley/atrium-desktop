@@ -79,18 +79,35 @@ void MenuBar::ApplyBackdrop()
 {
     const MenuBarStyle look = Look();
     const bool transparent = look == MenuBarStyle::Transparent;
-    surface_.SetGlassless(!transparent);
-    if (transparent) {
-        ShapeDip measure{D2D1::RectF(0, 0, float(rect_.right - rect_.left) / scale_, kHeight), 0};
-        measure.fade = 1;
-        surface_.SetShapes({measure});
-    }
-    switch (look) {
-    case MenuBarStyle::Light:
-    case MenuBarStyle::System: SetAccent(surface_.Hwnd(), kAccentAcrylic, 0x80F0F0F0); break;
-    case MenuBarStyle::Dark: SetAccent(surface_.Hwnd(), kAccentAcrylic, 0x70201E1E); break;
-    case MenuBarStyle::Transparent: SetAccent(surface_.Hwnd(), kAccentDisabled, 0); break;
-    }
+    // Atrium's own glass, the taskbar's material, rather than Windows' acrylic: the bar then reads as
+    // one piece with the Dock and the widgets, refraction and all. Transparent keeps the bar's glass
+    // invisible and only measures the ink behind it (the popups' own trick).
+    surface_.SetMaterial(MaterialSurface::Taskbar);
+    surface_.SetGlassless(transparent);
+    // Capsule ends: every corner rounds by half the bar's height, so the two ends are full
+    // semicircles rather than a strip with rounded corners.
+    const float endR = kHeight / 2;
+    ShapeDip shape{D2D1::RectF(0, 0, float(rect_.right - rect_.left) / scale_, kHeight), 0};
+    if (transparent)
+        shape.fade = 1;
+    shape.parts.push_back({shape.rect, {endR, endR, endR, endR}}); // top-left, top-right, bottom-right, bottom-left
+    shape.partMix = 0;                                             // use the parts, not rect + radius
+    surface_.SetShapes({shape});
+    // No Windows acrylic under Atrium's glass: the two would be drawn on top of each other.
+    SetAccent(surface_.Hwnd(), kAccentDisabled, 0);
+}
+
+// The rate as the bar shows it: bytes, then K, then M, three characters wide at most.
+std::wstring RateText(double bps)
+{
+    wchar_t buf[16]{};
+    if (bps < 1000.0)
+        swprintf_s(buf, L"%lluB", static_cast<unsigned long long>(bps));
+    else if (bps < 1000.0 * 1000.0)
+        swprintf_s(buf, L"%.0fK", bps / 1000.0);
+    else
+        swprintf_s(buf, L"%.0fM", bps / (1000.0 * 1000.0));
+    return buf;
 }
 
 float MenuBar::TextWidth(const std::wstring& s, bool bold) const
@@ -227,6 +244,15 @@ void MenuBar::Layout()
         entry(L"weather", 18 + 4 + std::ceil(TextWidth(Degrees(weather_.temp), false)) + 2 * kTitlePad);
     if (!ime_.empty())
         entry(L"ime", std::max(kSlotW, std::ceil(TextWidth(ime_, false)) + 2 * kTitlePad));
+    // Now playing, just right of the live rate: the track's bars sit beside the numbers.
+    if (musicShown_)
+        entry(L"nowplaying", kSlotW);
+    // The live rate, at the quiet end of the bar: a fixed width taken from its widest form, so the
+    // entries around it never shift as the numbers change.
+    {
+        const float netW = std::ceil(TextWidth(L"\u2191" L"999M " L"\u2193" L"999M", false) * 11.0f / kPercentPx) + 2 * kTitlePad;
+        entry(L"net", netW);
+    }
     entry(L"tray", kSlotW);
     for (size_t i = appSlots_.size(); i-- > 0;) {
         items_.push_back({L"#app:" + std::to_wstring(i), r - kSlotW, r});
@@ -393,6 +419,13 @@ void MenuBar::PaintEntry(Canvas& c, const Item& it, D2D1_COLOR_F ink)
         const float right = it.right - kTitlePad + 2;
         c.Battery(D2D1::RectF(right - kBatteryW, mid - kBatteryW / 4, right, mid + kBatteryW / 4), status_.batteryPercent, status_.charging, ink);
         c.Text(Percent(status_), D2D1::RectF(it.left, 0, right - kBatteryW - 5, kHeight), kPercentPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 2);
+    } else if (it.key == L"#net") { // the live rate: up, then down, on a plate tinted from the ink
+        const D2D1_RECT_F netBox = D2D1::RectF(it.left + 1.5f, 3.5f, it.right - 1.5f, kHeight - 3.5f);
+        D2D1_COLOR_F netPlate = ink;
+        netPlate.a = 0.16f;
+        c.Fill(netBox, (netBox.bottom - netBox.top) / 2, netPlate);
+        c.Text(L"\u2191" + RateText(net_.UpBps()) + L" " + L"\u2193" + RateText(net_.DownBps()), netBox, 11, ink,
+               DWRITE_FONT_WEIGHT_NORMAL, 1);
     } else if (it.key == L"#tray") { // the bar's tray entry, pointing down to its panel
         c.Glyph(L"\uE70D", glyph, kGlyphPx - 2, ink);
     } else if (it.key == L"#nowplaying") { // the bar's five bars (BarExtrasPainter::DrawMusic), in the menu bar's ink
@@ -534,7 +567,13 @@ void MenuBar::WakeMusic()
         surface_.Invalidate();
 }
 
-bool MenuBar::Shows(const wchar_t* id) const { return std::ranges::find(shownItems_, id) != shownItems_.end(); }
+bool MenuBar::Shows(const wchar_t* id) const
+{
+    // The live rate has no switch of its own: it is shown whenever the bar is.
+    if (std::wstring_view(id) == L"net")
+        return true;
+    return std::ranges::find(shownItems_, id) != shownItems_.end();
+}
 
 void MenuBar::SetWeather(const Weather& weather)
 {

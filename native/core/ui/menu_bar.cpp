@@ -747,6 +747,17 @@ bool MenuBar::TimerMessage(WPARAM w)
             Layout();
             surface_.Invalidate();
         }
+        // The live rate is read on the same beat: the counters are the kernel's, a sample costs less
+        // than a millisecond (see shell/network_monitor.h), and only the bar that shows it pays.
+        if (Shows(L"net")) {
+            net_.SetActive(true);
+            const double beforeDown = net_.DownBps(), beforeUp = net_.UpBps();
+            net_.Sample();
+            if (net_.DownBps() != beforeDown || net_.UpBps() != beforeUp) {
+                Layout();
+                surface_.Invalidate();
+            }
+        }
         ScheduleClockTimer();
         return true;
     }
