@@ -368,15 +368,14 @@
                             <Grid x:Name="Root" Width="44" Height="26" Background="Transparent">
                                 <local:ContinuousSurface x:Name="Track" Control.IsTemplateFocusTarget="True" CornerRadius="13"
                                                          Background="{ThemeResource FillBrush}" />
-                                <Border x:Name="TrackOn" CornerRadius="13" Background="{ThemeResource AccentBrush}" Opacity="0" />
+                                <local:ContinuousSurface x:Name="TrackOn" CornerRadius="13" Background="{ThemeResource AccentBrush}" Opacity="0" />
                                 <Rectangle x:Name="SwitchKnobBounds" Margin="2,0,2,0" Fill="Transparent" />
                                 <Grid x:Name="SwitchKnob" Width="22" Height="22" HorizontalAlignment="Left" Margin="2,0,0,0">
                                     <Grid.RenderTransform>
                                         <TranslateTransform x:Name="KnobTranslateTransform" />
                                     </Grid.RenderTransform>
                                     <local:KnobFace>
-                                        <Rectangle RadiusX="11" RadiusY="11" Fill="{ThemeResource KnobBrush}"
-                                                   Stroke="{ThemeResource KnobStrokeBrush}" StrokeThickness="0.5" />
+                                        <Ellipse Fill="{ThemeResource KnobBrush}" Stroke="{ThemeResource KnobStrokeBrush}" StrokeThickness="0.5" />
                                     </local:KnobFace>
                                 </Grid>
                                 <Thumb x:Name="SwitchThumb" AutomationProperties.AccessibilityView="Raw">

@@ -93,15 +93,16 @@ internal sealed class BarFace
             _logoPanes[i] = pane;
             _logo.Children.Add(pane);
         }
+        _plate.Visibility = _logo.Visibility = Visibility.Collapsed;
         canvas.Children.Add(_plate);
         canvas.Children.Add(_logo);
         AddExtras(canvas);
         for (int i = 0; i < maxIcons; i++)
         {
-            var icon = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+            var icon = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             Icons.Add(icon);
             canvas.Children.Add(icon);
-            var dot = new Ellipse { IsHitTestVisible = false };
+            var dot = new Ellipse { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             _dots.Add(dot);
             canvas.Children.Add(dot);
         }
@@ -110,6 +111,7 @@ internal sealed class BarFace
             _sep, _desk, _tray, _imePrev, _imePrevPath, _ime, _imePath, _status, _statusIcons, _timeHalo, _dateHalo, _time, _date, _bell, _badge,
         })
         {
+            e.Visibility = Visibility.Collapsed;
             canvas.Children.Add(e);
         }
     }
@@ -434,7 +436,10 @@ internal sealed class BarFace
         _folder.Stroke = _folderBrush;
         _folderBack.Stroke = _folderBackBrush;
         foreach (var e in new UIElement[] { _launchpad, _spotlight, _music, _folderBack, _folder })
+        {
+            e.Visibility = Visibility.Collapsed;
             canvas.Children.Add(e);
+        }
     }
 
     private void LayoutExtras(MainWindow.BarGeometry l, Func<double, (double X, double Y, double Size)> item, Color ink)

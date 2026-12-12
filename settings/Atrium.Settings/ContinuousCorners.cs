@@ -202,6 +202,7 @@ public sealed partial class ContinuousCorners : DependencyObject
 
         private void OnUnloaded()
         {
+            if (_element.IsLoaded) return;
             _fill?.DisposeNative();
             _fill = null;
             _outline?.DisposeNative();
