@@ -339,7 +339,10 @@ void SyncMenuBars(const Settings& settings, bool refresh)
     g_app.menuBar->SetWeatherLocation(weatherLoc);
     if (refresh || primaryChanged)
         g_app.menuBar->RefreshDisplays();
-    g_app.menuBar->Apply(on, style, settings.menuBarItems, settings.menuBarApps);
+    auto items = settings.menuBarItems;
+    if (!settings.spotlight)
+        std::erase(items, L"spotlight");
+    g_app.menuBar->Apply(on, style, items, settings.menuBarApps);
     if (!on && g_app.activeMenuBar == g_app.menuBar.get())
         g_app.activeMenuBar = nullptr;
 
@@ -365,7 +368,7 @@ void SyncMenuBars(const Settings& settings, bool refresh)
         bar->SetWeatherLocation(weatherLoc);
         if (refresh)
             bar->RefreshDisplays();
-        bar->Apply(on, style, settings.menuBarItems, settings.menuBarApps);
+        bar->Apply(on, style, items, settings.menuBarApps);
     }
 }
 

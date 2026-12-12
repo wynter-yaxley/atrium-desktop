@@ -102,6 +102,8 @@ struct Settings {
     bool launchpadHideLabels = false; // hide app/folder names under Launchpad tiles
     // Spotlight (ui/spotlight.h): a field that finds apps, Windows' settings, files and folders.
     bool spotlight = true;
+    bool showSpotlight = true;
+    bool SpotlightOnTaskbar() const { return spotlight && showSpotlight; }
     std::wstring spotlightShortcut = L"alt+space"; // alt+space | ctrl+space | off
     bool showNowPlaying = true;      // the now-playing entry (visible while a player has a media session)
     bool nowPlayingShowPaused = true;

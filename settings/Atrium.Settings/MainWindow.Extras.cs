@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     private Canvas? _npCanvas, _stCanvas, _lpCanvas, _spCanvas;
     private ModuleScene? _npScene, _stScene, _lpScene, _spScene;
     private ToggleTile? _npMenuBarSwitch, _spMenuBarSwitch; // MenuBarToggle
+    private ToggleTile? _spTaskbarSwitch;
     private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _stSwitch, _spSwitch, _spEnhancedSwitch;
     private TextBlock? _spEnhancedState;
     private Button? _spEnhancedUpdate;
@@ -108,7 +109,7 @@ public sealed partial class MainWindow
 
     private StackPanel BuildSpotlightSide()
     {
-        _spSwitch = Toggle("Show on the taskbar", "Turn on Spotlight",
+        _spSwitch = Toggle("Turn on Spotlight", "Turn on Spotlight",
             "A field of glass near the top of the screen: type to find apps, Windows' settings and tools, and files.", (s, on) => s.Spotlight = on);
         _spShortcut = Segments("spotlightshortcut", [("Alt+Space", "alt+space"), ("Ctrl+Space", "ctrl+space"), ("Off", "off")],
             tag => CurrentSettings.SpotlightShortcut = tag);
@@ -132,8 +133,9 @@ public sealed partial class MainWindow
         _spEnhancedUpdate = new Button { Content = Loc.T("Update the search service"), Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
         _spEnhancedUpdate.Click += OnEnhancedSearchUpdate;
         // the menu bar's magnifier is on the menu bar's page
+        _spTaskbarSwitch = Toggle("Show on the taskbar", "Show on the taskbar", "", (s, on) => s.ShowSpotlight = on);
         _spMenuBarSwitch = MenuBarToggle("spotlight");
-        return Side("Spotlight", _spSwitch, _spMenuBarSwitch, Row("Keyboard shortcut", _spShortcut), _spEnhancedSwitch, _spEnhancedUpdate);
+        return Side("Spotlight", _spSwitch, _spTaskbarSwitch, _spMenuBarSwitch, Row("Keyboard shortcut", _spShortcut), _spEnhancedSwitch, _spEnhancedUpdate);
     }
 
     // The switch and its line from the service manager.
@@ -359,6 +361,7 @@ public sealed partial class MainWindow
         _loading = true;
         var s = CurrentSettings;
         _spSwitch?.IsOn = s.Spotlight;
+        _spTaskbarSwitch?.IsOn = s.ShowSpotlight;
         Check(_spShortcut, s.SpotlightShortcut is "ctrl+space" or "off" ? s.SpotlightShortcut : "alt+space");
         ShowEnhancedSearch();
         _launchpadSwitch?.IsOn = s.ShowLaunchpad;

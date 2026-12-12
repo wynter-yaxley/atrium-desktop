@@ -10,6 +10,8 @@ namespace {
 
 using namespace atrium;
 
+static_assert(RestartFlags == (EWX_REBOOT | EWX_ARSO));
+
 struct LanguageScopeGuard {
     std::wstring previousTag = LanguageTag();
 

@@ -244,7 +244,10 @@ public sealed partial class MainWindow
             MainMenuBar.MenuBarPreviewRight.Children.Add(new Image { Source = vm.Icon, Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center });
         // The entries drawn as the menu bar draws them (MenuBar::PaintEntry), at its sizes.
         foreach (string id in CurrentSettings.MenuBarItems.Where(id => id is not ("atrium" or "settings" or "files")))
-            MainMenuBar.MenuBarPreviewRight.Children.Add(MenuBarEntry(id, ink, Label));
+        {
+            if (id != "spotlight" || CurrentSettings.Spotlight)
+                MainMenuBar.MenuBarPreviewRight.Children.Add(MenuBarEntry(id, ink, Label));
+        }
     }
 
     // Windows' taskbar and Start in light mode, as the menu bar's system style follows.

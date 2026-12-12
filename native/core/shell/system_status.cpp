@@ -684,8 +684,13 @@ bool RunPowerAction(PowerAction action, HWND notifyHost, UINT noticeMsg)
     // Shutting down needs SeShutdownPrivilege enabled in the token (every
     // interactive user has it, disabled by default).
     EnableShutdownPrivilege();
-    UINT flags = action == PowerAction::Restart ? EWX_REBOOT : EWX_SHUTDOWN | EWX_POWEROFF;
-    bool ok = ExitWindowsEx(flags, SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_FLAG_PLANNED) != FALSE;
+    const UINT flags = action == PowerAction::Restart ? RestartFlags : EWX_SHUTDOWN | EWX_POWEROFF;
+    constexpr DWORD reason = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
+    bool ok = ExitWindowsEx(flags, reason) != FALSE;
+    if (!ok && action == PowerAction::Restart && GetLastError() == ERROR_INVALID_PARAMETER) {
+        Log(L"power: restart flags rejected, retrying without ARSO");
+        ok = ExitWindowsEx(EWX_REBOOT, reason) != FALSE;
+    }
     if (!ok)
         Log(L"power: ExitWindowsEx failed (%lu)", GetLastError());
     return ok;

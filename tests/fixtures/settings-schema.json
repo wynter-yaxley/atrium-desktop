@@ -61,6 +61,7 @@
     "launchpadShortcut": {"type": "enum", "default": "alt+backquote", "values": ["alt+backquote", "alt+l", "off"], "fallback": "alt+backquote"},
     "launchpadHideLabels": {"type": "bool", "default": false},
     "spotlight": {"type": "bool", "default": true},
+    "showSpotlight": {"type": "bool", "default": true},
     "spotlightShortcut": {"type": "enum", "default": "alt+space", "values": ["alt+space", "ctrl+space", "off"], "fallback": "alt+space"},
     "showNowPlaying": {"type": "bool", "default": true},
     "nowPlayingShowPaused": {"type": "bool", "default": true},
