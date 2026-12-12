@@ -593,15 +593,15 @@ public sealed partial class MainWindow
         }
 
         // Match the selected desktop's grid, including mixed scaling.
-        if (!TryReadWidgets(out var rawWidgets))
-        {
-            ScheduleWidgetMapRetry();
-            return;
-        }
         var displays = DesktopDisplay.Read();
         var display = displays.FirstOrDefault(d => d.Id == CurrentSettings.DesktopDisplay)
             ?? displays.FirstOrDefault(d => d.Primary)
             ?? displays.FirstOrDefault();
+        if (!TryReadWidgets(display?.Id, out var rawWidgets))
+        {
+            ScheduleWidgetMapRetry();
+            return;
+        }
         double workW = display is { WorkWidth: > 0, WorkHeight: > 0, Scale: > 0 } ? display.WorkWidth / display.Scale : 1920;
         double workH = display is { WorkWidth: > 0, WorkHeight: > 0, Scale: > 0 } ? display.WorkHeight / display.Scale : 1032;
         double waLeft = 0, waTop = 0, waRight = workW, waBottom = workH;
@@ -811,7 +811,7 @@ public sealed partial class MainWindow
         return new GlassTile((stageW - bw) / 2, by, bw, bh, bh / 2);
     }
 
-    private static bool TryReadWidgets(out List<(string Kind, string Size, int Col, int Row, IReadOnlyList<string> Cities)> widgets)
+    private static bool TryReadWidgets(string? displayId, out List<(string Kind, string Size, int Col, int Row, IReadOnlyList<string> Cities)> widgets)
     {
         widgets = [];
         if (!File.Exists(WidgetsPath)) return true;
@@ -826,6 +826,9 @@ public sealed partial class MainWindow
                 foreach (var e in list)
                 {
                     if (e is not JsonObject o) continue;
+                    // Each display has its own grid. Legacy entries without an ID belong to the selected desktop.
+                    if (o["display"] is JsonValue id && id.TryGetValue(out string? owner) && !string.IsNullOrEmpty(owner) && owner != displayId)
+                        continue;
                     string kind = ((string?)o["kind"] ?? "").ToLowerInvariant();
                     if (kind.Length == 0) continue;
                     string size = NormalizeWidgetSize(kind, ((string?)o["size"] ?? "small").ToLowerInvariant());
