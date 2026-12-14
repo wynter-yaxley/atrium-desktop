@@ -66,6 +66,7 @@ enum MenuCmd : UINT {
     CmdStage,
     CmdWidgetsModule,
     CmdStageAdd,
+    CmdLaunchAnother,
     CmdRunAs,
     CmdProperties,
     CmdResumeGamePause,
@@ -185,6 +186,15 @@ void ExecuteAppMenuCommand(const AppCommandContext& ctx, int cmd)
 {
     switch (cmd) {
     case CmdNewWindow: ctx.target.launch(); break;
+    case CmdLaunchAnother: {
+        // 直接 shell 启动 exe，不走"有窗口就切过去"的 TaskModel::Launch，
+        // 所以程序已经在运行时也会再起一个进程（能否真多开由目标程序自己的单实例逻辑决定）。
+        if (!ctx.appPath.empty())
+            LaunchShellAsync(L"open", ctx.appPath);
+        else if (ctx.target.launch)
+            ctx.target.launch();
+        break;
+    }
     case CmdStageAdd:
         if (ctx.env.stage && ctx.env.stage->Enabled())
             ctx.env.stage->OpenInCurrentGroup(ctx.target.key, ctx.target.launch, ctx.env.activeBar().Monitor());
@@ -389,7 +399,9 @@ std::vector<MenuEntry> BuildAppMenuEntries(const AppMenuEnv& env, const AppMenuT
                                            JumpSectionList sections, const std::vector<AppMenuExtra>& extras, std::vector<JumpItem>& outListed)
 {
     outListed.clear();
-    std::vector<MenuEntry> entries = {{target.name, 0, false, false, true}, {L"", 0}};
+    // 标题行原本是纯 header（不可点）。改成可点击项：再启动一个实例，用于
+    // 需要多开的程序（微信等）。
+    std::vector<MenuEntry> entries = {{target.name, CmdLaunchAnother, false, false, false}, {L"", 0}};
     entries.push_back({target.windows.empty() || !target.multipleWindows ? Tr(L"Open") : Tr(L"Open New Window"), CmdNewWindow});
     if (env.stage && !env.stage->Excluded(target.key))
         entries.push_back({Tr(L"Open / Add to Current Group"), CmdStageAdd});
