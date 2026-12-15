@@ -302,6 +302,7 @@ private:
     std::vector<Tile> tiles_;
     std::vector<Row> results_, list_;
     std::vector<std::pair<std::wstring, int>> visibleIcons_, askedIcons_;
+    uint64_t iconGeneration_ = 0; // the pack generation the drawn icons belong to
     std::wstring query_;
     std::wstring composition_;
     bool searchFocused_ = false;

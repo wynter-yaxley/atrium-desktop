@@ -290,6 +290,7 @@ private:
     std::vector<std::wstring> pageIconIds_;
     std::vector<Hit> hits_;
     std::vector<std::pair<std::wstring, int>> visibleIcons_, askedIcons_;
+    uint64_t iconGeneration_ = 0; // the pack generation the drawn icons belong to
     std::wstring tipText_;
     D2D1_RECT_F tipRect_{};
     kit::States states_;

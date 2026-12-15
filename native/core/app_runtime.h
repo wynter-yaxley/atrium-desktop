@@ -42,6 +42,7 @@ class GenieMinimize;
 class ImeBubble;
 class Moonrise;
 class ImeWatcher;
+class IconPack;
 class LifecycleServer;
 class MenuBar;
 struct MusicFeed;
@@ -104,6 +105,7 @@ struct AppState {
     std::function<bool()> onRestartStandard;
     std::unique_ptr<TaskModel> tasks;
     std::unique_ptr<AppCatalog> catalog;
+    std::shared_ptr<IconPack> iconPack; // the active pack (settings iconPack), shared with the icon workers
     std::unique_ptr<StartMenu> start;
     std::unique_ptr<Notifications> notes;
     std::unique_ptr<NotificationListener> listener;

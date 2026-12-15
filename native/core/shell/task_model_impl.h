@@ -131,6 +131,8 @@ struct TaskModel::Impl {
     std::vector<TaskItem> Snapshot(bool all) const;
     void SetPins(const std::vector<PinnedApp>& list);
     void SetShowRunning(bool show);
+    void SetIconPack(std::shared_ptr<IconPack> pack);
+    void ReloadIcons();
     IconImage Icon(const std::wstring& key, int px) const;
 
     void Launch(const std::wstring& key);

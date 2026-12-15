@@ -444,6 +444,19 @@ TEST(DisplaySettingsTest, ExtrasSettings)
                 parsed.folderStackLayout == L"fan" && parsed.folderStackMax == 8 && parsed.folderStacks.empty() && parsed.folderStackFiles.empty())
         << "old settings receive extras defaults";
 
+    EXPECT_TRUE(defaults.iconPack.empty() && Settings::FromJson(LR"({})", Settings{}, parsed) && parsed.iconPack.empty())
+        << "no icon pack is active by default and for old settings";
+    Settings pack;
+    pack.iconPack = L"My Pack";
+    EXPECT_TRUE(Settings::FromJson(pack.ToJson(), Settings{}, parsed) && parsed.iconPack == L"My Pack") << "an icon pack survives saving";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":"  MyPack  "})", Settings{}, parsed) && parsed.iconPack == L"MyPack") << "an icon pack id is trimmed";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":"../evil"})", Settings{}, parsed) && parsed.iconPack.empty()) << "an icon pack id cannot leave Icons";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":"a\\b"})", Settings{}, parsed) && parsed.iconPack.empty()) << "an icon pack id is one folder name";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":".."})", Settings{}, parsed) && parsed.iconPack.empty()) << "an icon pack id is never a parent folder";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":".hidden"})", Settings{}, parsed) && parsed.iconPack.empty()) << "an icon pack id never starts with a dot";
+    EXPECT_TRUE(Settings::FromJson(LR"({"iconPack":false})", pack, parsed) && parsed.iconPack == pack.iconPack)
+        << "a malformed icon pack retains the current value";
+
     Settings custom;
     custom.showLaunchpad = false;
     custom.launchpadMaterial = L"tint";

@@ -163,6 +163,10 @@ gtest_discover_tests(icon_cache_tests
     DISCOVERY_MODE PRE_TEST
     PROPERTIES LABELS "unit" TIMEOUT 20)
 
+add_executable(icon_pack_tests icon_pack.cpp)
+target_link_libraries(icon_pack_tests PRIVATE atrium_core_lib)
+add_test(NAME icon_pack COMMAND icon_pack_tests)
+
 add_executable(panel_fixes_tests gtest_mta_env.cpp panel_fixes.cpp)
 target_link_libraries(panel_fixes_tests PRIVATE atrium_core_lib GTest::gtest_main)
 gtest_discover_tests(panel_fixes_tests

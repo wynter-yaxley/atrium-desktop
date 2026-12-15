@@ -32,6 +32,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -41,6 +42,7 @@
 
 namespace atrium {
 
+class IconPack;
 struct RadioRead;
 struct AudioRead;
 
@@ -76,6 +78,9 @@ public:
     void BrightnessChanged(int percent);
     // An app session changed outside this panel (for example a taskbar gesture).
     void AudioChanged();
+    // Pictures of the active icon pack replace the sound page's app icons (docs/ICON-PACKS.md);
+    // nullptr returns to the Windows icons. UI thread.
+    void SetIconPack(std::shared_ptr<IconPack> pack);
     // Stage Manager's state, for its switch.
     void SetStage(bool on, bool onRight);
     void SetDoNotDisturb(bool on);
@@ -370,9 +375,11 @@ private:
     std::map<std::wstring, int> monPending_;
     std::deque<std::pair<std::wstring, int>> monDone_;
     // Sound output page.
+    std::shared_ptr<IconPack> iconPack_; // the active pack (read with the sound page's app icons)
     std::vector<AudioOutput> outputs_;
     std::vector<AudioApp> apps_;
     bool audioRead_ = false;
+    unsigned audioIconGen_ = 0;                  // changes with the pack: the audio icons are drawn anew
     std::unordered_set<std::wstring> iconTried_; // apps whose icon was asked for
     std::vector<D2D1_RECT_F> appTracks_;   // the apps' sliders, DIP
     // Cast page.

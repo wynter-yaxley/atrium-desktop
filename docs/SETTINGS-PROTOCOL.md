@@ -77,6 +77,7 @@
 | `spotlight` | bool | | true | 聚焦搜索（仿 macOS Spotlight）：屏幕上方一条玻璃搜索框，输入即可找到应用、Windows 设置与工具，以及文件和文件夹（个人文件夹；装有增强搜索服务 AtriumIndexer 时为所有本地磁盘，该服务不属于设置项） |
 | `showSpotlight` | bool | | true | 在任务栏显示聚焦搜索。`spotlight` 总开关关闭时，任务栏、菜单栏和快捷键均停用，保留各自偏好。 |
 | `spotlightShortcut` | string | `alt+space` / `ctrl+space` / `off` | `alt+space` | 开启聚焦搜索后，快捷键可独立于两个图标使用。`off` 仅关闭快捷键。 |
+| `iconPack` | string | 图标包 id（`Icons` 下的文件夹名），或空字符串 | `""` | 启用的图标包：包内的图片替换 Dock 上的应用图标、开始菜单与启动台里的应用图标、聚焦搜索的应用结果、菜单栏上固定的应用图标、通知卡片上的来源应用图标，以及控制中心声音页里每个应用的小图标；Dock 自己的入口（开始、启动台、聚焦搜索、托盘、通知、文件堆栈）也可由包里的图片替换。空值使用 Windows 图标。只接受普通文件夹名（不含 `\ / :`、不以 `.` 开头、最长 64 个字符）；目录位于 `%LOCALAPPDATA%\Atrium\Icons`，格式见 [ICON-PACKS.md](ICON-PACKS.md)。切换后 Core 重新加载并刷新这些位置，无需重启；实时绘制的入口、文件与文件夹图标、托盘实时图标、仅用于搜索的 Windows 条目、Atrium 自己的通知图标和专辑封面不受影响 |
 | `showNowPlaying` | bool | | true | 任务栏正在播放媒体入口（仅在存在媒体会话时出现） |
 | `nowPlayingShowPaused` | bool | | true | 媒体会话暂停时是否在任务栏保留正在播放入口 |
 | `nowPlayingMotion` | string | `off` / `subtle` / `normal` / `vivid` | `normal` | 正在播放入口五根竖杠的波形动效幅度 |

@@ -139,6 +139,10 @@ A Launchpad entry sits next to the start button. As on macOS, it lists every app
 - Hold and drag an app to rearrange; a right-click shows the same menu as on the bar.
 - Show it as a window or across the whole screen, in the bar's glass or a darker tint.
 
+### Icon packs
+
+Bring your own icons: import a `.zip` icon pack or a folder of pictures named after your apps, and the app icons on the taskbar, in the start menu, in Launchpad and in Spotlight change together; kept apps on the menu bar, the source app icon on notification cards and the small app icons in the control centre's sound page (per-app volume) can come from the pack too; the taskbar's own entries (start, Launchpad, Spotlight, tray, notifications, file stacks) can be replaced the same way. The "App icons" page in Settings previews, switches and removes the active pack, and returns to Windows' icons at any time. A pack may describe each app and entry in its `pack.json`, or name its pictures after the apps and need no manifest at all; entries drawn live, file and folder icons, tray icons, Atrium's own notification icon and album artwork are not affected. See [docs/ICON-PACKS.md](docs/ICON-PACKS.md).
+
 ### File Stacks
 
 <p align="center">

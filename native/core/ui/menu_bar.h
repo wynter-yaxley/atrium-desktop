@@ -37,6 +37,7 @@
 
 namespace atrium {
 
+class IconPack;
 struct TrayIcon;
 
 struct MenuBarNetSpeed {
@@ -114,6 +115,9 @@ public:
 
     // On or off, its look, its entries (kMenuBarItems ids) and the apps kept on it. UI thread.
     void Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>& items, const std::vector<PinnedApp>& apps, bool monochrome);
+    // Pictures of the active icon pack replace the kept apps' own icons (docs/ICON-PACKS.md);
+    // nullptr returns to the Windows icons. Live tray icons keep theirs. UI thread.
+    void SetIconPack(std::shared_ptr<IconPack> pack);
     bool On() const { return on_; }
     const std::wstring& DisplayOverride() const { return displayOverride_; }
     bool SetDisplayOverride(std::wstring display);
@@ -310,6 +314,7 @@ private:
     std::thread sysmonThread_;
     HANDLE sysmonQuit_ = nullptr;
     MenuBarSysMon sysMon_;
+    std::shared_ptr<IconPack> iconPack_; // the active pack (shared with the icon reader)
     std::vector<PinnedApp> apps_;
     std::vector<std::pair<std::wstring, std::wstring>> appIds_; // appIdentity of each
     std::vector<IconImage> appIcons_; // by apps_, once read (empty meanwhile)

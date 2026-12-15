@@ -788,7 +788,25 @@ IconImage TaskModel::Impl::Icon(const std::wstring& key, int px) const
     auto mit = meta.find(key);
     if (mit == meta.end())
         return {};
-    return iconWorker->GetOrRequest(key, px, mit->second.source);
+    std::wstring name;
+    if (const TaskItem* item = Find(key))
+        name = item->name;
+    return iconWorker->GetOrRequest(key, px, mit->second.source, name);
+}
+
+void TaskModel::Impl::SetIconPack(std::shared_ptr<IconPack> pack)
+{
+    if (iconWorker)
+        iconWorker->SetIconPack(std::move(pack));
+}
+
+void TaskModel::Impl::ReloadIcons()
+{
+    if (meta.empty())
+        return;
+    for (const auto& [key, entry] : meta)
+        ++iconVersion[key];
+    MarkDirty(); // the next Tick rebuilds the items with the new versions
 }
 
 TaskModel::TaskModel(HWND uiWindow, std::function<void()> onChanged, const std::function<bool(const std::wstring&)>& openExisting)
@@ -803,6 +821,10 @@ std::vector<TaskItem> TaskModel::Snapshot(bool all) const { return impl_->Snapsh
 void TaskModel::SetPins(const std::vector<PinnedApp>& pins) { impl_->SetPins(pins); }
 
 void TaskModel::SetShowRunning(bool show) { impl_->SetShowRunning(show); }
+
+void TaskModel::SetIconPack(std::shared_ptr<IconPack> pack) { impl_->SetIconPack(std::move(pack)); }
+
+void TaskModel::ReloadIcons() { impl_->ReloadIcons(); }
 
 void TaskModel::SetOnFlash(std::function<void(HWND)> onFlash) { impl_->onFlash = std::move(onFlash); }
 

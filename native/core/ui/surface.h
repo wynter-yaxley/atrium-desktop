@@ -242,6 +242,13 @@ public:
             bitmaps_.erase(it);
         }
     }
+    // Drops every image Canvas::Image cached (the active icon pack changed): the bitmaps drawn
+    // before are stale, and the caller paints again, re-reading the icons from the catalog.
+    void ForgetImages()
+    {
+        bitmaps_.clear();
+        bitmapBytes_ = 0;
+    }
 
 private:
     friend class Canvas;

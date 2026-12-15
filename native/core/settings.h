@@ -109,6 +109,10 @@ struct Settings {
     bool showSpotlight = true;
     bool SpotlightOnTaskbar() const { return spotlight && showSpotlight; }
     std::wstring spotlightShortcut = L"alt+space"; // alt+space | ctrl+space | off
+    // The active icon pack: a folder under <data>\Icons whose pictures replace app icons on the Dock,
+    // in the start menu, in Launchpad, on the menu bar and on notification cards and the sound mixer
+    // (docs/ICON-PACKS.md). Empty: Windows' own icons.
+    std::wstring iconPack;
     bool showNowPlaying = true;      // the now-playing entry (visible while a player has a media session)
     bool nowPlayingShowPaused = true;
     std::wstring nowPlayingMotion = L"normal"; // off | subtle | normal | vivid

@@ -186,6 +186,7 @@ private:
     int iconPx_ = 0;
     std::vector<std::pair<std::wstring, int>> visibleIcons_;
     kit::States states_;
+    uint64_t iconGeneration_ = 0; // the pack generation the drawn app icons belong to
     // File icons and Explorer reveals, run off the UI thread.
     std::map<std::wstring, CachedFileIcon> fileIcons_;
     std::mutex iconMu_;

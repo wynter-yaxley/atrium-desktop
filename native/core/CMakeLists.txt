@@ -59,6 +59,7 @@ add_library(atrium_core_lib STATIC
     shell/pipe_io.cpp
     shell/process_integrity.cpp
     shell/shell_icon.cpp
+    shell/icon_pack.cpp
     shell/task_launch.cpp
     shell/task_model.cpp
     shell/task_model_actions.cpp

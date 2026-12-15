@@ -228,6 +228,7 @@ void ConfigureMenuBar(MenuBar& bar)
     }; // as macOS's apple menu opens the system's settings
     bar.onApp = OpenKeptApp;
     bar.appIdentity = KeptAppIdentity;
+    bar.SetIconPack(g_app.iconPack); // a bar created while a pack is active (a display added later) uses it
     bar.trayIconFor = KeptAppTrayIcon;
     bar.trayIconsFor = KeptAppTrayIcons;
     bar.trayAttention = [](const TrayIcon& icon) { return g_app.trayPanel && g_app.trayPanel->HasAttention(icon); };

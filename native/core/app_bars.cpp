@@ -21,6 +21,7 @@
 #include "shell/feishu_source.h"
 #include "shell/game_pause.h"
 #include "shell/games.h"
+#include "shell/icon_pack.h"
 #include "shell/ime_status.h"
 #include "shell/messengers.h"
 #include "shell/notification_listener.h"
@@ -442,6 +443,7 @@ void ApplyEffectiveSettings(Settings s, bool refreshDisplays)
     ApplyImeSettings(s);
     ApplyMoonriseSettings(s);
     const bool badgesChanged = g_app.displaySettings.barBadges != s.barBadges;
+    const bool iconPackChanged = g_app.displaySettings.iconPack != s.iconPack;
     g_app.desktopDisplay = s.desktopDisplay;
     g_app.displaySettings = s;
     Theme::SetGlass(s.tint, s.transparency);
@@ -457,6 +459,25 @@ void ApplyEffectiveSettings(Settings s, bool refreshDisplays)
     ApplyNotificationSources(s, badgesChanged);
     g_app.tasks->SetPins(s.pins.value_or(std::vector<PinnedApp>{}));
     g_app.tasks->SetShowRunning(s.showRunning);
+    if (iconPackChanged && g_app.tasks) {
+        std::shared_ptr<IconPack> pack;
+        if (!s.iconPack.empty()) {
+            std::wstring error;
+            pack = IconPack::Load(IconPackRoot(DataDirectory()), s.iconPack, &error);
+            if (pack)
+                Log(L"icons: pack %s, %zu app icons", pack->Name().c_str(), pack->IconCount());
+            else
+                Log(L"icons: %s (pack %s)", error.c_str(), s.iconPack.c_str());
+        }
+        g_app.iconPack = std::move(pack);
+        g_app.tasks->SetIconPack(g_app.iconPack);
+        if (g_app.catalog)
+            g_app.catalog->SetIconPack(g_app.iconPack);
+        ForMenuBars([&](MenuBar& bar) { bar.SetIconPack(g_app.iconPack); });
+        if (g_app.control)
+            g_app.control->SetIconPack(g_app.iconPack);
+        g_app.tasks->ReloadIcons();
+    }
     ApplyDesktopAndSystemSettings(s);
     SyncDisplayBars(s, refreshDisplays);
     if (g_app.barOn != s.bar) {
@@ -652,6 +673,28 @@ void ConfigureBar(Bar& bar)
         g_app.notes->PanelsChanged();
     };
     bar.iconProvider = [](const std::wstring& key, int px) { return g_app.tasks->Icon(key, px); };
+    bar.builtinIconProvider = [](const std::wstring& key, int px) {
+        if (!g_app.iconPack)
+            return IconImage{};
+        std::wstring name;
+        if (key == kStartKey)
+            name = L"start";
+        else if (key == kLaunchpadKey)
+            name = L"launchpad";
+        else if (key == kSpotlightKey)
+            name = L"spotlight";
+        else if (key == kTrayKey)
+            name = L"tray";
+        else if (key == kNotifyKey)
+            name = L"notifications";
+        else if (key == kStacksKey)
+            name = L"stacks";
+        IconPackSlot slot;
+        if (name.empty() || !ParseIconPackSlot(name, slot))
+            return IconImage{};
+        const std::wstring file = g_app.iconPack->FileForSlot(slot);
+        return file.empty() ? IconImage{} : g_app.iconPack->Image(file, px);
+    };
     bar.onActivate = [&bar](const std::wstring& key) { g_app.tasks->Activate(key, bar.TaskMonitor()); };
     bar.onAttentionRise = [&bar](const std::wstring& key) { AnnounceMoonrise(bar, key); };
     bar.onShown = [&bar] {

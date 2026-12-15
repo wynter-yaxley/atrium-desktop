@@ -70,12 +70,13 @@ std::unordered_map<const ControlCenter*, AudioIconCache>& AudioCaches()
     return map;
 }
 
-std::wstring AudioAppCacheKey(const AudioApp& a, int iconPx)
+std::wstring AudioAppCacheKey(const AudioApp& a, int iconPx, unsigned gen)
 {
-    return L"audio:" + a.key + L"|" + std::to_wstring(iconPx) + L"|" + std::to_wstring(a.icon.width) + L"x" + std::to_wstring(a.icon.height);
+    return L"audio:" + std::to_wstring(gen) + L":" + a.key + L"|" + std::to_wstring(iconPx) + L"|" + std::to_wstring(a.icon.width) + L"x" +
+           std::to_wstring(a.icon.height);
 }
 
-void PruneAudioIconCache(const ControlCenter* owner, Surface& surface, const std::vector<AudioApp>& apps, float scale)
+void PruneAudioIconCache(const ControlCenter* owner, Surface& surface, const std::vector<AudioApp>& apps, float scale, unsigned gen)
 {
     auto& caches = AudioCaches();
     if (caches.size() > 32)
@@ -89,7 +90,7 @@ void PruneAudioIconCache(const ControlCenter* owner, Surface& surface, const std
     std::unordered_set<std::wstring> live;
     for (const AudioApp& a : apps)
         if (!a.icon.Empty())
-            live.insert(AudioAppCacheKey(a, iconPx));
+            live.insert(AudioAppCacheKey(a, iconPx, gen));
     for (const std::wstring& k : entry.keys)
         if (!live.contains(k))
             surface.ForgetImage(k);
@@ -149,7 +150,7 @@ std::vector<ShapeDip> ControlCenter::BuildMorphShapes(D2D1_RECT_F card, float e)
 // into one (or come out of it) while one page fades into the other.
 void ControlCenter::Paint(Canvas& c)
 {
-    PruneAudioIconCache(this, surface_, apps_, c.scale);
+    PruneAudioIconCache(this, surface_, apps_, c.scale, audioIconGen_);
     const Theme& t = c.theme;
     const float winH = winH_ = WinH(c.scale);
     const float target = HeightOf(page_);
@@ -645,7 +646,7 @@ void ControlCenter::PaintSoundAppRow(Canvas& c, const Theme& t, const AudioApp& 
     const kit::State ms = states_.Of(c, mid, hover_ == mid, pressed_ == mid);
     c.Fill(mutePlate, design::kRadiusS, kit::Plate(t, ms));
     if (!a.icon.Empty())
-        c.Image(AudioAppCacheKey(a, int(std::lround(26.f * c.scale))), a.icon, icon, kit::DisabledContent(a.muted));
+        c.Image(AudioAppCacheKey(a, int(std::lround(26.f * c.scale)), audioIconGen_), a.icon, icon, kit::DisabledContent(a.muted));
     else
         c.Icon(a.key == L"#system" ? Icon::DeviceSpeaker : Icon::AppWindow, icon, kIconSm, a.muted ? t.faint : t.text);
     if (a.muted) {

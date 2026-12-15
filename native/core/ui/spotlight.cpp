@@ -263,6 +263,10 @@ void Spotlight::Finish()
 
 void Spotlight::Refresh()
 {
+    if (const uint64_t generation = catalog_.IconGeneration(); generation != iconGeneration_) {
+        iconGeneration_ = generation;
+        surface_.ForgetImages(); // the pack changed: the app and file bitmaps drawn before are stale
+    }
     if (!Visible() || closing_)
         return;
     if (!query_.empty())

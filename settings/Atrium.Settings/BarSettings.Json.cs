@@ -55,6 +55,7 @@ internal sealed partial class BarSettings
             ["spotlight"] = Spotlight,
             ["showSpotlight"] = ShowSpotlight,
             ["spotlightShortcut"] = SpotlightShortcut,
+            ["iconPack"] = IconPack,
             ["showNowPlaying"] = ShowNowPlaying,
             ["nowPlayingShowPaused"] = NowPlayingShowPaused,
             ["nowPlayingMotion"] = NowPlayingMotion,
@@ -504,6 +505,9 @@ internal sealed partial class BarSettings
         s.Spotlight = Flag("spotlight", f.Spotlight);
         s.ShowSpotlight = Flag("showSpotlight", f.ShowSpotlight);
         s.SpotlightShortcut = Str("spotlightShortcut", f.SpotlightShortcut) switch { "ctrl+space" => "ctrl+space", "off" => "off", _ => "alt+space" };
+        // A pack id is a folder under Icons: trimmed, never a path of its own.
+        s.IconPack = Str("iconPack", f.IconPack).Trim(' ', '\t', '\r', '\n', '\v', '\f') is { Length: > 0 and <= 64 } pack &&
+                     pack[0] != '.' && !pack.Any(ch => ch is < ' ' or '\\' or '/' or ':') ? pack : "";
         s.ShowNowPlaying = Flag("showNowPlaying", f.ShowNowPlaying);
         s.NowPlayingShowPaused = Flag("nowPlayingShowPaused", f.NowPlayingShowPaused);
         string motion = Str("nowPlayingMotion", f.NowPlayingMotion);

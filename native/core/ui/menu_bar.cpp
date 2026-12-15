@@ -6,6 +6,7 @@
 #include "render/capture.h"
 #include "shell/displays.h"
 #include "shell/games.h"
+#include "shell/icon_pack.h"
 #include "shell/radios.h"
 #include "shell/shell_icon.h"
 #include "shell/shell_taskbar.h"
@@ -286,14 +287,26 @@ void MenuBar::LoadAppIcons()
         HWND hwnd = nullptr;
         int px = 16;
         std::vector<std::wstring> names;
+        std::vector<IconPackIdentity> identities; // the kept apps, as an icon pack knows them
+        std::shared_ptr<IconPack> pack;            // the active pack, kept alive while the job runs
     };
     auto job = std::make_unique<IconJob>();
     job->gen = iconGen_;
     job->hwnd = hwnd;
     job->px = std::max(96, int(std::lround(kAppH * scale_)));
+    job->pack = iconPack_;
     job->names.reserve(apps_.size());
-    for (const PinnedApp& app : apps_)
+    job->identities.reserve(apps_.size());
+    for (size_t i = 0; i < apps_.size(); ++i) {
+        const PinnedApp& app = apps_[i];
         job->names.push_back(!app.path.empty() ? app.path : L"shell:AppsFolder\\" + app.aumid);
+        IconPackIdentity identity;
+        identity.aumid = app.aumid;
+        identity.exePath = i < appIds_.size() ? appIds_[i].first : std::wstring{};
+        identity.path = app.path;
+        identity.name = app.name;
+        job->identities.push_back(std::move(identity));
+    }
     auto cb = [](PTP_CALLBACK_INSTANCE, PVOID ctx) {
         std::unique_ptr<IconJob> req(static_cast<IconJob*>(ctx));
         if (!IsWindow(req->hwnd))
@@ -303,7 +316,14 @@ void MenuBar::LoadAppIcons()
         for (size_t i = 0; i < req->names.size(); ++i) {
             if (!IsWindow(req->hwnd))
                 break;
-            LoadShellImage(req->names[i], req->px, (*icons)[i]);
+            // The pack's picture first; an app it does not know keeps its Windows icon.
+            if (req->pack) {
+                const std::wstring file = req->pack->FileFor(req->identities[i]);
+                if (!file.empty())
+                    (*icons)[i] = req->pack->Image(file, req->px);
+            }
+            if ((*icons)[i].Empty())
+                LoadShellImage(req->names[i], req->px, (*icons)[i]);
         }
         if (SUCCEEDED(com))
             CoUninitialize();
@@ -313,6 +333,18 @@ void MenuBar::LoadAppIcons()
     if (TrySubmitThreadpoolCallback(cb, job.get(), nullptr)) {
         [[maybe_unused]] IconJob* raw = job.release();
     }
+}
+
+void MenuBar::SetIconPack(std::shared_ptr<IconPack> pack)
+{
+    if (pack == iconPack_)
+        return;
+    iconPack_ = std::move(pack);
+    if (apps_.empty())
+        return;
+    // The kept apps' icons are read anew; the old ones stay until the new ones arrive.
+    ++iconGen_;
+    LoadAppIcons();
 }
 
 void MenuBar::StopRadios()

@@ -23,6 +23,8 @@ struct IVirtualDesktopManager;
 
 namespace atrium {
 
+class IconPack;
+
 struct TaskItem {
     std::wstring key;   // stable grouping key: lowercase AUMID if known, else lowercase exe path
     std::wstring name;  // pinned name, else window/app display name
@@ -77,6 +79,11 @@ public:
     // Icon for an item at `sizePx` (square), cached per key and size. Never
     // blocks for long: returns empty until loaded, then onChanged fires.
     IconImage Icon(const std::wstring& key, int sizePx);
+    // Pictures of the active icon pack replace an app's own icon (docs/ICON-PACKS.md); nullptr
+    // returns to the Windows icons. Applied to every item's next read.
+    void SetIconPack(std::shared_ptr<IconPack> pack);
+    // Every item is read again (a pack was switched): the bar fetches its icons anew.
+    void ReloadIcons();
 
     // Left click, like the Windows taskbar: no window -> launch; one window ->
     // minimize if it is the foreground window, otherwise restore and activate;
@@ -214,10 +221,11 @@ public:
     TaskIconWorker(const TaskIconWorker&) = delete;
     TaskIconWorker& operator=(const TaskIconWorker&) = delete;
 
-    IconImage GetOrRequest(const std::wstring& key, int sizePx, const TaskIconSource& source);
+    IconImage GetOrRequest(const std::wstring& key, int sizePx, const TaskIconSource& source, const std::wstring& displayName = {});
     void RequestName(const std::wstring& key, const TaskIconSource& source);
     void SyncLiveKeys(const std::unordered_set<std::wstring>& liveKeys);
     void RetryFailedIcons();
+    void SetIconPack(std::shared_ptr<IconPack> pack);
     void TakeReady(std::vector<std::wstring>& doneIcons, std::vector<std::pair<std::wstring, std::wstring>>& doneNames);
 
 private:

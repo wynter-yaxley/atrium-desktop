@@ -318,6 +318,7 @@ void ReadExtrasSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"spotlight", s.spotlight);
     flag(L"showSpotlight", s.showSpotlight);
     str(L"spotlightShortcut", s.spotlightShortcut);
+    str(L"iconPack", s.iconPack);
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
@@ -479,6 +480,7 @@ void WriteExtrasJson(const json::JsonObject& o, const Settings& s)
     flag(L"spotlight", s.spotlight);
     flag(L"showSpotlight", s.showSpotlight);
     str(L"spotlightShortcut", s.spotlightShortcut);
+    str(L"iconPack", s.iconPack);
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
@@ -627,6 +629,21 @@ void NormalizeLaunchers(Settings& s)
         s.spotlightShortcut = L"alt+space";
 }
 
+void NormalizeIconPack(Settings& s)
+{
+    // iconPack names a folder under Icons: trimmed, and never a path of its own.
+    const size_t first = s.iconPack.find_first_not_of(L" \t\r\n\v\f");
+    if (first == std::wstring::npos) {
+        s.iconPack.clear();
+        return;
+    }
+    const size_t last = s.iconPack.find_last_not_of(L" \t\r\n\v\f");
+    s.iconPack = s.iconPack.substr(first, last - first + 1);
+    if (s.iconPack.size() > 64 || s.iconPack[0] == L'.' ||
+        std::ranges::any_of(s.iconPack, [](wchar_t ch) { return ch < 0x20 || ch == L'\\' || ch == L'/' || ch == L':'; }))
+        s.iconPack.clear();
+}
+
 void NormalizeWidgetSettings(Settings& s)
 {
     if (s.widgetDisplayMode != L"desktop")
@@ -711,6 +728,7 @@ void Settings::Clamp()
     if (nowPlayingMotion != L"off" && nowPlayingMotion != L"subtle" && nowPlayingMotion != L"vivid")
         nowPlayingMotion = L"normal";
     NormalizeLaunchers(*this);
+    NormalizeIconPack(*this);
     if (nowPlayingRhythm != L"loop")
         nowPlayingRhythm = L"live";
     if (nowPlayingAppMode != L"allow" && nowPlayingAppMode != L"block")

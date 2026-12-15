@@ -553,6 +553,12 @@ void StageManager::UpdateIconVersions(const std::vector<TaskItem>& items)
                 ++ki;
             }
         }
+        // A placeholder card (a window with no printable picture) draws the app's icon too: have
+        // PictureOf read it again from the icon pack.
+        if (auto ph = placeholders_.find(t.key); ph != placeholders_.end()) {
+            surface_.ForgetImage(L"stage|p|" + t.key);
+            ph->second.hasIcon = false;
+        }
     }
     std::erase_if(iconVersions_, [&](const auto& kv) { return !active.contains(kv.first); });
 }

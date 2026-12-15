@@ -283,6 +283,11 @@ void Launchpad::Finish()
 
 void Launchpad::Refresh(bool listChanged)
 {
+    if (const uint64_t generation = catalog_.IconGeneration(); generation != iconGeneration_) {
+        iconGeneration_ = generation;
+        surface_.ForgetImages(); // the pack changed: the bitmaps drawn before are stale
+        askedIcons_.clear();     // the catalog dropped the visible set: register it again on the next paint
+    }
     if (!surface_.Visible() || closing_)
         return;
     if (listChanged) {

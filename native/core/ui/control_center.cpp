@@ -4,6 +4,7 @@
 #include "localization.h"
 #include "log.h"
 #include "shell/bluetooth_audio.h"
+#include "shell/icon_pack.h"
 #include "shell/shell_launch.h"
 #include "ui/control_layout.h"
 
@@ -391,6 +392,25 @@ void ControlCenter::AudioChanged()
         ReadAudio(false);
 }
 
+void ControlCenter::SetIconPack(std::shared_ptr<IconPack> pack)
+{
+    if (pack == iconPack_)
+        return;
+    iconPack_ = std::move(pack);
+    // The sound page's app icons are read anew: the old pictures are dropped (a read in flight with
+    // the old pack is discarded) and the cached bitmaps are keyed anew, so a same-size new picture
+    // is drawn again.
+    ++audioGen_;
+    ++audioIconGen_;
+    iconTried_.clear();
+    for (AudioApp& a : apps_)
+        a.icon = {};
+    if (surface_.Visible()) {
+        ReadAudio(true);
+        surface_.Invalidate();
+    }
+}
+
 void ControlCenter::ReadAudio(bool icons)
 {
     audioIcons_ |= icons;
@@ -403,12 +423,13 @@ void ControlCenter::ReadAudio(bool icons)
     icons = std::exchange(audioIcons_, false);
     unsigned gen = audioGen_;
     int px = int(std::lround(26 * surface_.Scale()));
+    std::shared_ptr<IconPack> pack = iconPack_; // keep the pack alive for the worker thread
     // WMI brightness/radio queries must not delay volume feedback.
-    audioWorker_.Post(L"audio", [this, px, icons, gen] {
+    audioWorker_.Post(L"audio", [this, px, icons, gen, pack = std::move(pack)] {
         auto r = std::make_unique<AudioRead>();
         r->gen = gen;
         r->outputs = ListAudioOutputs();
-        r->apps = ListAudioApps(icons ? px : 0);
+        r->apps = ListAudioApps(icons ? px : 0, pack);
         r->icons = icons;
         PostResult(WM_CC_AUDIO, [this, &r] { audioSlot_ = std::move(r); });
     });

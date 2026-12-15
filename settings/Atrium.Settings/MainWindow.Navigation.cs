@@ -115,6 +115,7 @@ public sealed partial class MainWindow
         UpdateHero();
         UpdateCustomSwatch();
         if (_page == 3) ShowNotifyPreview(false);
+        if (fromLoad && _page == IconPackPage) RefreshIconPacks(); // the settings arrived after the page was built
         if (fromLoad && _page == 4) { ShowWidgetMap(); RefreshGallery(); }
         if (_page == MaterialPage && _materialSurface == MaterialSurface.Widgets) ShowWidgetMap(); // its glass follows the material
         if (MaterialScenePage >= 0) ShowModulePreview(MaterialScenePage);
@@ -148,6 +149,7 @@ public sealed partial class MainWindow
         if (_mains[index] == MainStage) ShowStagePreview(true);
         if (_mains[index] == MainDisplays) RefreshDisplays();
         if (_mains[index] == MainSystem) EnsureAdminCard();
+        if (index == IconPackPage) RefreshIconPacks();
         if (_mains[index] == MainMenuBar) RefreshMenuBarPreview();
         if (index >= 10) EnterModulePage(index);
         else LeaveModulePages();

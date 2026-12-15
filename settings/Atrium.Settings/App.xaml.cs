@@ -172,6 +172,7 @@ public partial class App : Application
             "launchpad" => 17,
             "menubar" => 18,
             "spotlight" => 19,
+            "icons" => 20,
             "ime" => 14,
             _ => null,
         };
