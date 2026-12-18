@@ -38,7 +38,8 @@ constexpr UINT kCoalesceMs = 30;
 bool Same(const TaskItem& a, const TaskItem& b)
 {
     return a.key == b.key && a.name == b.name && a.pinned == b.pinned && a.pinIndex == b.pinIndex && a.windows == b.windows && a.active == b.active &&
-           a.attention == b.attention && a.badge == b.badge && a.iconVersion == b.iconVersion && a.pid == b.pid;
+           a.attention == b.attention && a.badge == b.badge && a.iconVersion == b.iconVersion && a.pid == b.pid &&
+           a.processRunning == b.processRunning;
 }
 
 bool IsPinMultiInstance(const detail::TaskPin& p)
@@ -473,6 +474,68 @@ void TaskModel::Impl::ApplyHiddenAttention(std::vector<TaskItem>& out, const std
     }
 }
 
+bool TaskModel::Impl::HasTrayIcon(const TaskItem& item, const TaskMeta& task) const
+{
+    if (trayApps.empty())
+        return false;
+    const detail::TaskPin* pin =
+        item.pinned && item.pinIndex >= 0 && static_cast<size_t>(item.pinIndex) < pins.size() ? &pins[static_cast<size_t>(item.pinIndex)] : nullptr;
+
+    std::vector<std::wstring> exes;
+    auto addExe = [&](const std::wstring& path) {
+        if (path.empty())
+            return;
+        std::wstring folded = FoldCase(path);
+        if (std::ranges::find(exes, folded) == exes.end())
+            exes.push_back(std::move(folded));
+    };
+    addExe(task.source.exePath);
+    if (pin) {
+        addExe(pin->exe);
+        addExe(pin->target);
+    }
+    for (const AppProcessIdentity& target : task.processTargets)
+        addExe(target.exePath);
+
+    std::wstring family = ExtractPackageFamilyName(task.source.aumid);
+    if (family.empty()) {
+        for (const std::wstring& exe : exes) {
+            family = ExtractPackageFamilyName(exe);
+            if (!family.empty())
+                break;
+        }
+    }
+    if (!family.empty() && trayFamilies.contains(family))
+        return true;
+    // A specific pin (web app, browser profile) is not the browser's own tray icon.
+    if (pin && pin->specific)
+        return false;
+    for (const std::wstring& exe : exes)
+        if (trayExes.contains(exe))
+            return true;
+    auto leaf = [](std::wstring_view path) {
+        const size_t slash = path.find_last_of(L"\\/");
+        return slash == std::wstring_view::npos ? path : path.substr(slash + 1);
+    };
+    for (const std::wstring& exe : exes) {
+        std::wstring finalExe;
+        for (const TaskTrayApp& tray : trayApps) {
+            if (tray.exe.empty() || leaf(tray.exe) != leaf(exe))
+                continue;
+            if (finalExe.empty())
+                finalExe = FinalPathFolded(exe);
+            if (finalExe == FinalPathFolded(tray.exe))
+                return true;
+        }
+    }
+    if (!pin)
+        return false;
+    for (const TaskTrayApp& tray : trayApps)
+        if (!tray.exe.empty() && (PinMatchesSubdirLauncherExe(pin->exe, tray.exe) || PinMatchesSubdirLauncherExe(pin->target, tray.exe)))
+            return true;
+    return false;
+}
+
 void TaskModel::Impl::FinalizeItemMetadata(std::vector<TaskItem>& result, const std::unordered_map<std::wstring, TaskMeta>& newMeta,
                                            const std::unordered_map<std::wstring, std::wstring>& firstTitle)
 {
@@ -495,6 +558,7 @@ void TaskModel::Impl::FinalizeItemMetadata(std::vector<TaskItem>& result, const 
         }
         auto v = iconVersion.find(t.key);
         t.iconVersion = v == iconVersion.end() ? 0 : v->second;
+        t.processRunning = !t.windows.empty() || HasTrayIcon(t, m);
         const bool pinNamed = t.pinned && !pins[static_cast<size_t>(t.pinIndex)].app.name.empty();
         if (!pinNamed && !names.contains(t.key) && (!m.source.aumid.empty() || !m.source.exePath.empty()) && namesRequested.insert(t.key).second)
             iconWorker->RequestName(t.key, m.source);
@@ -789,6 +853,32 @@ void TaskModel::Impl::SetShowRunning(bool show)
     ArmTimer();
 }
 
+void TaskModel::Impl::SetTrayApps(std::vector<TaskTrayApp> apps)
+{
+    for (TaskTrayApp& app : apps) {
+        app.exe = FoldCase(app.exe);
+        app.packageFamily = FoldCase(app.packageFamily);
+    }
+    std::ranges::sort(apps, [](const TaskTrayApp& a, const TaskTrayApp& b) {
+        return a.exe != b.exe ? a.exe < b.exe : a.packageFamily < b.packageFamily;
+    });
+    apps.erase(std::unique(apps.begin(), apps.end()), apps.end());
+    if (apps == trayApps)
+        return;
+    trayApps = std::move(apps);
+    trayExes.clear(), trayFamilies.clear();
+    for (const TaskTrayApp& app : trayApps) {
+        if (!app.exe.empty())
+            trayExes.insert(app.exe);
+        if (!app.packageFamily.empty())
+            trayFamilies.insert(app.packageFamily);
+    }
+    if (Rebuild()) {
+        notify = true;
+        ArmTimer();
+    }
+}
+
 IconImage TaskModel::Impl::Icon(const std::wstring& key, int px) const
 {
     auto mit = meta.find(key);
@@ -809,6 +899,8 @@ std::vector<TaskItem> TaskModel::Snapshot(bool all) const { return impl_->Snapsh
 void TaskModel::SetPins(const std::vector<PinnedApp>& pins) { impl_->SetPins(pins); }
 
 void TaskModel::SetShowRunning(bool show) { impl_->SetShowRunning(show); }
+
+void TaskModel::SetTrayApps(std::vector<TaskTrayApp> apps) { impl_->SetTrayApps(std::move(apps)); }
 
 void TaskModel::SetOnFlash(std::function<void(HWND)> onFlash) { impl_->onFlash = std::move(onFlash); }
 

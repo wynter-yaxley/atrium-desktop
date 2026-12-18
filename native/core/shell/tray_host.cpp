@@ -29,7 +29,7 @@ std::atomic<TrayHost*> g_host{nullptr}; // the running host, for its event hook
 constexpr UINT_PTR kKeepTimer = 1;      // keep the host first among Shell_TrayWnd windows; post changes
 constexpr UINT kKeepMs = 100;
 constexpr UINT_PTR kPruneTimer = 2;     // icons of windows that are gone without a NIM_DELETE
-constexpr UINT kPruneMs = 2000;
+constexpr UINT kPruneMs = 250;
 constexpr UINT_PTR kPopupTimer = 3;     // the dwell before a popup request (NIN_POPUPOPEN)
 constexpr UINT kPopupMs = 500;
 constexpr UINT_PTR kRecollectTimer = 4; // after Explorer's own TaskbarCreated, the host's

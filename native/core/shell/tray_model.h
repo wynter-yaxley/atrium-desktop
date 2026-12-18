@@ -473,6 +473,7 @@ private:
     std::thread thread_;
     std::atomic<DesktopAgentClient*> desktopAgent_{nullptr};
     std::shared_ptr<TrayHost> host_;
+    std::vector<HostIcon> lastHosted_; // snapshotBuildMutex_: the hosted icons of the last rebuild
     // Ink for a hosted one-shade glyph, by picture version.
     mutable std::map<uint64_t, std::pair<std::shared_ptr<const IconImage>, bool>> hostInk_;
     mutable std::map<std::wstring, std::pair<std::wstring, std::wstring>> hostNames_; // FileDescription and ProductName, for icons without a tooltip

@@ -526,6 +526,15 @@ void HandleTrayIconsMessage(HWND h, WPARAM w)
     SyncRemoteCompatibility();
     if (g_app.trayPanel)
         g_app.trayPanel->Refresh();
+    if (g_app.tasks && g_app.tray) {
+        std::vector<TaskTrayApp> apps;
+        for (const TrayIcon& icon : g_app.tray->Icons()) {
+            if (!icon.trustedIdentity || (icon.exe.empty() && icon.packageFamily.empty()) || tray::IsShellExplorerExe(icon.exe))
+                continue;
+            apps.push_back({icon.exe, icon.packageFamily});
+        }
+        g_app.tasks->SetTrayApps(std::move(apps));
+    }
     ForMenuBars([](MenuBar& bar) { bar.TrayChanged(); });
     struct FlashingKey {
         std::wstring hostKey;

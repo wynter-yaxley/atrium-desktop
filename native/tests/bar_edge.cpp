@@ -538,5 +538,12 @@ TEST(BarEdgeTest, VisualItemEquality)
     TaskItem closedWindows = a;
     closedWindows.windows.clear();
     EXPECT_FALSE(AreBarItemListsVisuallyEqual({a}, {closedWindows}));
+
+    TaskItem pinnedRunning = a;
+    pinnedRunning.windows.clear();
+    pinnedRunning.processRunning = true;
+    TaskItem pinnedStopped = pinnedRunning;
+    pinnedStopped.processRunning = false;
+    EXPECT_FALSE(AreBarItemListsVisuallyEqual({pinnedRunning}, {pinnedStopped})) << "a running dot change requires relayout";
 }
 } // namespace

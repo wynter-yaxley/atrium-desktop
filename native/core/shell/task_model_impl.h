@@ -79,6 +79,8 @@ struct TaskModel::Impl {
     std::unordered_map<std::wstring, std::wstring> names;
     std::unordered_set<std::wstring> namesRequested;
     std::unordered_map<std::wstring, uint64_t> iconVersion;
+    std::vector<TaskTrayApp> trayApps;
+    std::unordered_set<std::wstring> trayExes, trayFamilies;
     std::vector<PendingRestore> pendingRestores;
     ExplorerLaunchFocus explorerFocus;
     std::vector<PendingClose> pendingCloses;
@@ -113,6 +115,7 @@ struct TaskModel::Impl {
     int MatchPin(const detail::TaskWinInfo& info) const;
     void BindPinnedInstances();
     void ApplyHiddenAttention(std::vector<TaskItem>& out, const std::unordered_map<std::wstring, TaskMeta>& newMeta) const;
+    bool HasTrayIcon(const TaskItem& item, const TaskMeta& task) const;
     void FinalizeItemMetadata(std::vector<TaskItem>& result, const std::unordered_map<std::wstring, TaskMeta>& newMeta,
                               const std::unordered_map<std::wstring, std::wstring>& firstTitle);
     void SeedPinnedItems(std::vector<TaskItem>& out, std::unordered_map<std::wstring, TaskMeta>& newMeta, std::unordered_map<std::wstring, size_t>& at) const;
@@ -131,6 +134,7 @@ struct TaskModel::Impl {
     std::vector<TaskItem> Snapshot(bool all) const;
     void SetPins(const std::vector<PinnedApp>& list);
     void SetShowRunning(bool show);
+    void SetTrayApps(std::vector<TaskTrayApp> apps);
     IconImage Icon(const std::wstring& key, int px) const;
 
     void Launch(const std::wstring& key, bool newWindow);

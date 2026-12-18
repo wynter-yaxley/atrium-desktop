@@ -73,8 +73,8 @@ inline TaskReorderPlan PlanTaskbarReorder(bool wasPinned, int pinnedLeft, int to
 inline bool AreBarItemListsVisuallyEqual(const std::vector<TaskItem>& a, const std::vector<TaskItem>& b)
 {
     return std::ranges::equal(a, b, [](const TaskItem& lhs, const TaskItem& rhs) {
-        return lhs.key == rhs.key && lhs.windows.empty() == rhs.windows.empty() && lhs.active == rhs.active && lhs.attention == rhs.attention &&
-               lhs.badge == rhs.badge && lhs.iconVersion == rhs.iconVersion;
+        return lhs.key == rhs.key && lhs.windows.empty() == rhs.windows.empty() && lhs.processRunning == rhs.processRunning && lhs.active == rhs.active &&
+               lhs.attention == rhs.attention && lhs.badge == rhs.badge && lhs.iconVersion == rhs.iconVersion;
     });
 }
 

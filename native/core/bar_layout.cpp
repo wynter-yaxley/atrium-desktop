@@ -472,7 +472,7 @@ void Bar::BuildLayoutScene(const RelayoutTarget& target, const LayoutMetrics& m)
         it.plate = D2D1::RectF(left, plateTop, left + float(m.plate), plateTop + float(m.plate));
         float iconLeft = left + float(m.plate - m.icon) / 2;
         it.icon = D2D1::RectF(iconLeft, iconTop, iconLeft + float(m.icon), iconTop + float(m.icon));
-        it.running = !t.windows.empty();
+        it.running = t.processRunning;
         it.active = t.active;
         it.attention = t.attention;
         it.badge = settings_.barBadges ? t.badge : 0;
