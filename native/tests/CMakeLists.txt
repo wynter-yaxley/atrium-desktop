@@ -36,6 +36,7 @@ add_executable(atrium_unit_tests
     genie_minimize.cpp
     genie_quad.cpp
     glass_present_retry.cpp
+    gpu_monitor.cpp
     hibernate_status.cpp
     hover_wave.cpp
     ime_status.cpp

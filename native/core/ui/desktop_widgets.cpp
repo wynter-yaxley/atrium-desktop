@@ -8,6 +8,7 @@
 #include "motion.h"
 #include "../posted.h"
 #include "shell/displays.h"
+#include "shell/gpu_monitor.h"
 #include "shell/media_session.h"
 #include "ui/now_playing_card.h"
 
@@ -154,6 +155,7 @@ DesktopWidgets::DesktopWidgets(HINSTANCE instance)
       weather_(std::make_unique<WeatherSource>(host_, WM_WIDGET_WEATHER)),
       bluetooth_(std::make_unique<BluetoothBatteries>(host_, WM_WIDGET_BLUETOOTH)),
       network_(std::make_unique<NetworkMonitor>()),
+      gpu_(std::make_unique<GpuMonitor>()),
       shelf_(std::make_unique<DesktopShelf>(host_, WM_WIDGET_SHELF))
 {
     g_widgets = this;
@@ -262,6 +264,7 @@ DesktopWidgets::~DesktopWidgets()
     weather_.reset();
     bluetooth_.reset();
     network_.reset();
+    gpu_.reset();
     if (zSentinel_)
         DestroyWindow(zSentinel_);
     if (topmostFloor_)
@@ -319,6 +322,8 @@ void DesktopWidgets::SetEnabled(bool on)
         KillTimer(host_, kCaretTimer);
         if (KillTimer(host_, kSaveTimer))
             Save(); // typing not saved yet
+        if (gpu_)
+            gpu_->Reset();
         Clear();
         UpdateSources();
         ParkTopmostFloor();
@@ -1048,6 +1053,28 @@ void DesktopWidgets::SampleSystem()
             world_.diskFreeGb = double(avail.QuadPart) / kGb;
         }
     }
+    if (gpu_) {
+        const GpuReading g = gpu_->Sample(ResolveSystemMonitor());
+        world_.gpu = g.utilization;
+        world_.gpuName = g.shortName;
+    }
+}
+
+HMONITOR DesktopWidgets::ResolveSystemMonitor() const
+{
+    for (const auto& w : widgets_) {
+        if (w->displayActive && !w->overflowHidden && w->kind == WidgetKind::System) {
+            if (const WidgetDisplay* d = FindDisplay(w->display); d && d->monitor)
+                return d->monitor;
+        }
+    }
+    if (const WidgetDisplay* d = FindDisplay(desktopDisplayId_); d && d->monitor)
+        return d->monitor;
+    for (const WidgetDisplay& d : displays_) {
+        if (d.primary && d.monitor)
+            return d.monitor;
+    }
+    return MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
 }
 
 // ---- painting ------------------------------------------------------------------

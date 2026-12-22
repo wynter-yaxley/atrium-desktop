@@ -28,6 +28,7 @@
 
 namespace atrium {
 
+class GpuMonitor;
 class MediaSessionWatcher;
 struct WidgetStackPlan;
 
@@ -232,6 +233,7 @@ private:
     void LoadPhoto(Widget& w, bool another);
     void PhotoWorker();
     void SampleSystem();
+    HMONITOR ResolveSystemMonitor() const;
     void OnMedia(LPARAM lp);       // a new snapshot of the session (WM_WIDGET_MEDIA)
     void UpdateSources();          // membership, display layout, clock location or shelf pins changed
     bool ActivateHit(Widget& w);   // a music widget's control, an organizer's item or filter: true when one was hit
@@ -271,6 +273,7 @@ private:
     std::unique_ptr<WeatherSource> weather_;
     std::unique_ptr<BluetoothBatteries> bluetooth_;
     std::unique_ptr<NetworkMonitor> network_;
+    std::unique_ptr<GpuMonitor> gpu_;
     std::unique_ptr<MediaSessionWatcher> media_; // while a music widget shows
     std::shared_ptr<MusicFeed> beat_;              // its player's level, for the bars
     MediaSnapshot mediaSnap_;

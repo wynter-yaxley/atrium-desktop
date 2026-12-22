@@ -446,8 +446,8 @@ void PaintBattery(Canvas& c, const WidgetWorld& w, const Pal& p, float fw, float
     }
 }
 
-// The processor, the memory and the system disk: bars (small) or rings
-// (medium), green, orange from 70 %, red from 90 %.
+// The processor, the active display's GPU, the memory and the system disk:
+// bars (small) or rings (medium), green, orange from 70 %, red from 90 %.
 void PaintSystem(Canvas& c, WidgetSize size, const WidgetWorld& w, const Pal& p, float fw, float fh)
 {
     struct Gauge {
@@ -458,33 +458,37 @@ void PaintSystem(Canvas& c, WidgetSize size, const WidgetWorld& w, const Pal& p,
     wchar_t mem[32];
     swprintf_s(mem, L"%.1f / %.0f GB", w.memoryGb, w.memoryTotalGb);
     const std::wstring disk = TrFormat(L"%.0f GB free", w.diskFreeGb);
-    const Gauge gauges[] = {{L"CPU", w.cpu, Tr(L"CPU")}, {Tr(L"Memory"), w.memory, mem}, {Tr(L"Disk"), w.disk, disk}};
+    const std::wstring gpuDetail = w.gpuName.empty() ? std::wstring(L"GPU") : w.gpuName;
+    const Gauge gauges[] = {{L"CPU", w.cpu, Tr(L"CPU")}, {L"GPU", w.gpu, gpuDetail}, {Tr(L"Memory"), w.memory, mem}, {Tr(L"Disk"), w.disk, disk}};
     auto colour = [&](float v) { return v >= 0.9f ? p.red : v >= 0.7f ? p.orange : p.green; };
     auto pct = [](float v) { return std::to_wstring(int(std::lround(std::clamp(v, 0.f, 1.f) * 100))) + L"%"; };
     if (size == WidgetSize::Small) {
-        c.Text(Tr(L"System"), D2D1::RectF(kPad + 2, kPad - 2, fw - kPad, kPad + 16), design::kTypeBody, p.sub, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        const float rowH = (fh - 2 * kPad - 18) / 3;
-        for (int i = 0; i < 3; ++i) {
-            float y = kPad + 18 + rowH * float(i);
-            c.Text(gauges[i].name, D2D1::RectF(kPad + 2, y + 2, fw / 2, y + 22), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            c.Text(pct(gauges[i].value), D2D1::RectF(fw / 2, y + 2, fw - kPad - 2, y + 22), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 2);
-            D2D1_RECT_F track = D2D1::RectF(kPad + 2, y + 26, fw - kPad - 2, y + 32);
-            c.Fill(track, 3, p.track);
-            float v = std::clamp(gauges[i].value, 0.f, 1.f);
+        c.Text(Tr(L"System"), D2D1::RectF(kPad + 2, kPad - 3, fw * 0.46f, kPad + 14), design::kTypeFootnote, p.sub, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        if (!w.gpuName.empty())
+            c.Text(w.gpuName, D2D1::RectF(fw * 0.42f, kPad - 2, fw - kPad - 2, kPad + 14), design::kTypeCaption, p.sub, DWRITE_FONT_WEIGHT_NORMAL, 2);
+        const float topY = kPad + 16.f;
+        const float rowH = (fh - kPad - topY + 2.f) / 4.f;
+        for (int i = 0; i < 4; ++i) {
+            const float y = topY + rowH * float(i);
+            c.Text(gauges[i].name, D2D1::RectF(kPad + 2, y, fw * 0.58f, y + 17.f), design::kTypeFootnote, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            c.Text(pct(gauges[i].value), D2D1::RectF(fw * 0.58f, y, fw - kPad - 2, y + 17.f), design::kTypeFootnote, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 2);
+            const D2D1_RECT_F track = D2D1::RectF(kPad + 2, y + 19.5f, fw - kPad - 2, y + 24.5f);
+            c.Fill(track, 2.5f, p.track);
+            const float v = std::clamp(gauges[i].value, 0.f, 1.f);
             if (v > 0.01f)
-                c.Fill(D2D1::RectF(track.left, track.top, track.left + std::max(6.f, (track.right - track.left) * v), track.bottom), 3, colour(v));
+                c.Fill(D2D1::RectF(track.left, track.top, track.left + std::max(5.f, (track.right - track.left) * v), track.bottom), 2.5f, colour(v));
         }
         return;
     }
     const Theme t = WidgetTheme(p);
-    const float colW = (fw - 2 * kPad) / 3, rad = 34, cy = kPad + 6 + rad;
-    for (int i = 0; i < 3; ++i) {
-        float cx = kPad + colW * (float(i) + 0.5f), v = std::clamp(gauges[i].value, 0.f, 1.f);
+    const float colW = (fw - 2 * kPad) / 4.f, rad = 28.f, cy = kPad + 14.f + rad;
+    for (int i = 0; i < 4; ++i) {
+        const float cx = kPad + colW * (float(i) + 0.5f), v = std::clamp(gauges[i].value, 0.f, 1.f);
         kit::Ring(c, t, D2D1::Point2F(cx, cy), rad, v, colour(v));
-        c.Text(pct(v), D2D1::RectF(cx - rad, cy - 12, cx + rad, cy + 12), design::kTypeHeadline, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
-        c.Text(gauges[i].name, D2D1::RectF(cx - colW / 2, cy + rad + 8, cx + colW / 2, cy + rad + 26), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        c.Text(pct(v), D2D1::RectF(cx - rad, cy - 11, cx + rad, cy + 11), design::kTypeHeadline, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
+        c.Text(gauges[i].name, D2D1::RectF(cx - colW / 2, cy + rad + 10, cx + colW / 2, cy + rad + 28), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                1);
-        c.Text(gauges[i].detail, D2D1::RectF(cx - colW / 2, cy + rad + 26, cx + colW / 2, cy + rad + 42), design::kTypeCaption, p.sub,
+        c.Text(gauges[i].detail, D2D1::RectF(cx - colW / 2, cy + rad + 28, cx + colW / 2, cy + rad + 44), design::kTypeCaption, p.sub,
                DWRITE_FONT_WEIGHT_NORMAL, 1);
     }
 }
