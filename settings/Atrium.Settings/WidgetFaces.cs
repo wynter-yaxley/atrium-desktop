@@ -484,32 +484,37 @@ internal static partial class WidgetFaces
                 {
                     (string Name, double V, string Detail)[] g =
                     [
-                        ("CPU", 0.23, Loc.T("CPU")), (Loc.T("Memory"), 0.58, "9.2 / 16 GB"), (Loc.T("Disk"), 0.74, Loc.T("214 GB free")),
+                        ("CPU", 0.23, Loc.T("CPU")),
+                        ("GPU", 0.36, "RTX 3060"),
+                        (Loc.T("Memory"), 0.58, "9.2 / 16 GB"),
+                        (Loc.T("Disk"), 0.74, Loc.T("214 GB free")),
                     ];
                     Color Col(double v) => v >= 0.9 ? p.Red : v >= 0.7 ? p.Orange : p.Green;
                     if (size == "small")
                     {
-                        Text(c, Loc.T("System"), Pad + 2, Pad - 2, w - Pad, Pad + 16, Design.TypeBody, p.Sub, 2, 0, p);
-                        double rowH = (h - 2 * Pad - 18) / 3;
-                        for (int i = 0; i < 3; i++)
+                        Text(c, Loc.T("System"), Pad + 2, Pad - 3, w * 0.46, Pad + 14, Design.TypeFootnote, p.Sub, 2, 0, p);
+                        Text(c, "RTX 3060", w * 0.42, Pad - 2, w - Pad - 2, Pad + 14, Design.TypeCaption, p.Sub, 0, 2, p);
+                        double topY = Pad + 16;
+                        double rowH = (h - Pad - topY + 2) / 4;
+                        for (int i = 0; i < 4; i++)
                         {
-                            double y = Pad + 18 + rowH * i;
-                            Text(c, g[i].Name, Pad + 2, y + 2, w / 2, y + 22, Design.TypeBody, p.Text, 2, 0, p);
-                            Text(c, $"{Math.Round(g[i].V * 100)}%", w / 2, y + 2, w - Pad - 2, y + 22, Design.TypeBody, p.Text, 2, 2, p);
-                            Fill(c, Pad + 2, y + 26, w - Pad - 2, y + 32, 3, p.Track);
-                            Fill(c, Pad + 2, y + 26, Pad + 2 + Math.Max(6, (w - 2 * Pad - 4) * g[i].V), y + 32, 3, Col(g[i].V));
+                            double y = topY + rowH * i;
+                            Text(c, g[i].Name, Pad + 2, y, w * 0.58, y + 17, Design.TypeFootnote, p.Text, 2, 0, p);
+                            Text(c, $"{Math.Round(g[i].V * 100)}%", w * 0.58, y, w - Pad - 2, y + 17, Design.TypeFootnote, p.Text, 2, 2, p);
+                            Fill(c, Pad + 2, y + 19.5, w - Pad - 2, y + 24.5, 2.5, p.Track);
+                            Fill(c, Pad + 2, y + 19.5, Pad + 2 + Math.Max(5, (w - 2 * Pad - 4) * g[i].V), y + 24.5, 2.5, Col(g[i].V));
                         }
                         break;
                     }
-                    double colW = (w - 2 * Pad) / 3, r = 34, cy = Pad + 6 + r;
-                    for (int i = 0; i < 3; i++)
+                    double colW = (w - 2 * Pad) / 4, r = 28, cy = Pad + 14 + r;
+                    for (int i = 0; i < 4; i++)
                     {
                         double cx = Pad + colW * (i + 0.5);
-                        Arc(c, cx, cy, r, -90, 360, p.Track, 8, false);
-                        Arc(c, cx, cy, r, -90, 360 * g[i].V, Col(g[i].V), 8, true);
-                        Text(c, $"{Math.Round(g[i].V * 100)}%", cx - r, cy - 12, cx + r, cy + 12, Design.TypeHeadline, p.Text, 2, 1, p);
-                        Text(c, g[i].Name, cx - colW / 2, cy + r + 8, cx + colW / 2, cy + r + 26, Design.TypeBody, p.Text, 2, 1, p);
-                        Text(c, g[i].Detail, cx - colW / 2, cy + r + 26, cx + colW / 2, cy + r + 42, Design.TypeCaption, p.Sub, 0, 1, p);
+                        Arc(c, cx, cy, r, -90, 360, p.Track, 7, false);
+                        Arc(c, cx, cy, r, -90, 360 * g[i].V, Col(g[i].V), 7, true);
+                        Text(c, $"{Math.Round(g[i].V * 100)}%", cx - r, cy - 11, cx + r, cy + 11, Design.TypeHeadline, p.Text, 2, 1, p);
+                        Text(c, g[i].Name, cx - colW / 2, cy + r + 10, cx + colW / 2, cy + r + 28, Design.TypeBody, p.Text, 2, 1, p);
+                        Text(c, g[i].Detail, cx - colW / 2, cy + r + 28, cx + colW / 2, cy + r + 44, Design.TypeCaption, p.Sub, 0, 1, p);
                     }
                     break;
                 }
