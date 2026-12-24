@@ -78,6 +78,10 @@
                                       Toggled="OnWinKeyToggled" />
                     <local:ToggleTile x:Name="WinNumbersSwitch" Title="Win + number opens apps" SwitchName="Win + number opens apps"
                                       Toggled="OnWinNumbersToggled" />
+                    <local:ToggleTile x:Name="WallpaperEngineCompatSwitch" Title="Wallpaper Engine compatibility"
+                                      SwitchName="Wallpaper Engine compatibility"
+                                      Toggled="OnWallpaperEngineCompatToggled"
+                                      Note="When Windows Graphics Capture cannot capture a live wallpaper, use PrintWindow as the glass backdrop. Turn this off to use the static wallpaper instead." />
                     <local:ToggleTile x:Name="PauseDuringGamesSwitch" Title="Pause Atrium during games" SwitchName="Pause Atrium during games"
                                       Toggled="OnPauseDuringGamesToggled"
                                       Note="Suspend Atrium's taskbar, menus, widgets, Stage Manager, and Win-key shortcuts and restore Windows' taskbar while a game runs; Atrium resumes automatically when the game exits." />

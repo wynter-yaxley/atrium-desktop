@@ -95,6 +95,7 @@ private:
     std::shared_ptr<Starting> starting_;
     double startingSince_ = 0;
     void StartWallpaper();
+    void StartGdiCapture(HWND desktop);
     void StopWallpaper();
     void Store(ID3D11Texture2D* frame);
 
@@ -158,12 +159,15 @@ private:
         std::atomic<bool> finished{false};
         std::mutex lock;
         std::unique_ptr<Picture> picture; // new, not yet taken
+        HWND captureWindow = nullptr; // set only for the PrintWindow live-wallpaper fallback
     };
     void ReclaimRetired();
     std::unique_ptr<Picture> TakePicture(); // the worker's newest, if there is one
     void UploadWallpaperPicture(std::unique_ptr<Picture> pic);
     static void WallpaperLoop(Wallpaper& work); // worker
+    static void GdiCaptureLoop(Wallpaper& work); // worker: some live wallpapers refuse WGC
     std::shared_ptr<Wallpaper> wallpaper_;
+    HWND gdiDesktop_ = nullptr; // the WorkerW captured by wallpaper_, when using PrintWindow
     std::vector<std::shared_ptr<Wallpaper>> retired_;
 };
 

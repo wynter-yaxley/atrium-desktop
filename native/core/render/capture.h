@@ -162,4 +162,9 @@ void SetCaptureExclusion(HWND hwnd, bool visible);
 void SetRemoteVisible(bool on);
 bool RemoteVisible();
 
+// Wallpaper Engine compatibility (setting wallpaperEngineCompat): capture a
+// live wallpaper window that WGC refuses with PrintWindow as the glass backdrop.
+void SetWallpaperEngineCompat(bool on);
+bool WallpaperEngineCompat();
+
 } // namespace atrium

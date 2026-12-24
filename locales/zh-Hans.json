@@ -889,6 +889,8 @@
   "Detects UU Remote only. To detect RustDesk too, enable Host tray icons and show the RustDesk tray icon.": "当前仅识别 UU 远程。要同时识别 RustDesk，请开启「接管托盘图标」并显示 RustDesk 托盘图标。",
   "Some remote apps may miss the taskbar.": "部分远控软件可能看不到任务栏。",
   "Remote control compatibility": "远程控制兼容",
+  "Wallpaper Engine compatibility": "Wallpaper Engine 动态壁纸兼容",
+  "When Windows Graphics Capture cannot capture a live wallpaper, use PrintWindow as the glass backdrop. Turn this off to use the static wallpaper instead.": "当 Windows Graphics Capture 无法捕获动态壁纸时，改用 PrintWindow 作为玻璃背景。关闭后将回退到静态壁纸。",
   "Down and up rates, with the last minute": "上下行速率与一分钟走势",
   "Rates, the last minute and this session's traffic": "速率、走势与本次流量",
   "Show seconds": "显示秒",

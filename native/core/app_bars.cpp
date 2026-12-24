@@ -274,6 +274,10 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
         RefreshCaptureExclusion();
         Log(L"core: remote-control mode %s", s.remoteVisible ? L"on: Atrium shows in every capture, the glass shows the wallpaper" : L"off");
     }
+    if (s.wallpaperEngineCompat != WallpaperEngineCompat()) {
+        SetWallpaperEngineCompat(s.wallpaperEngineCompat);
+        Log(L"core: Wallpaper Engine live capture fallback %s", s.wallpaperEngineCompat ? L"on" : L"off");
+    }
 }
 
 Messenger ItemMessenger(const TaskItem& t, const PinnedApp& pin, std::wstring& exeLower)

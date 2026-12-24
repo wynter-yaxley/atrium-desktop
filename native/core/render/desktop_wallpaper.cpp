@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <unordered_map>
 #include <vector>
 
@@ -283,6 +284,7 @@ std::unique_ptr<DesktopBackdrop::Picture> DesktopBackdrop::TakePicture()
 void DesktopBackdrop::StopWallpaper()
 {
     ReclaimRetired();
+    gdiDesktop_ = nullptr;
     if (!wallpaper_)
         return;
     if (wallpaper_->stop)
@@ -292,6 +294,124 @@ void DesktopBackdrop::StopWallpaper()
         wallpaper_->picture.reset();
     }
     retired_.push_back(std::move(wallpaper_));
+}
+
+void DesktopBackdrop::StartGdiCapture(HWND desktop)
+{
+    ReclaimRetired();
+    if (gdiDesktop_ == desktop && wallpaper_ && !wallpaper_->finished.load(std::memory_order_acquire))
+        return;
+    if (!IsWindow(desktop))
+        return;
+    StopWallpaper();
+    static std::mutex workLock;
+    static std::unordered_map<void*, std::shared_ptr<Wallpaper>> jobs;
+    auto work = std::make_shared<Wallpaper>(frameEvent_);
+    work->captureWindow = desktop;
+    {
+        std::lock_guard g(workLock);
+        jobs.emplace(work.get(), work);
+    }
+    auto callback = [](PTP_CALLBACK_INSTANCE, PVOID ctx) {
+        std::shared_ptr<Wallpaper> local;
+        {
+            std::lock_guard g(workLock);
+            if (auto it = jobs.find(ctx); it != jobs.end()) {
+                local = std::move(it->second);
+                jobs.erase(it);
+            }
+        }
+        if (!local)
+            return;
+        GdiCaptureLoop(*local);
+        local->finished.store(true, std::memory_order_release);
+        if (local->done)
+            SetEvent(local->done);
+        if (local->wake)
+            SetEvent(local->wake);
+    };
+    if (!TrySubmitThreadpoolCallback(callback, work.get(), nullptr)) {
+        std::lock_guard g(workLock);
+        jobs.erase(work.get());
+        return;
+    }
+    wallpaper_ = std::move(work);
+    gdiDesktop_ = desktop;
+    Log(L"render: live wallpaper fallback: PrintWindow(PW_RENDERFULLCONTENT)");
+}
+
+void DesktopBackdrop::GdiCaptureLoop(Wallpaper& work)
+{
+    SetThreadDescription(GetCurrentThread(), L"Atrium wallpaper (PrintWindow)");
+    RECT wr{};
+    if (!GetWindowRect(work.captureWindow, &wr))
+        return;
+    const int width = wr.right - wr.left, height = wr.bottom - wr.top;
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+        return;
+    HDC screen = GetDC(nullptr);
+    if (!screen)
+        return;
+    HDC mem = CreateCompatibleDC(screen);
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ oldBitmap = nullptr;
+    void* bits = nullptr;
+    if (mem) {
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = width;
+        bmi.bmiHeader.biHeight = -height; // top-down, matching a D3D texture
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        bitmap = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (bitmap)
+            oldBitmap = SelectObject(mem, bitmap);
+    }
+    ReleaseDC(nullptr, screen);
+    if (!mem || !bitmap || !bits) {
+        if (bitmap)
+            DeleteObject(bitmap);
+        if (mem)
+            DeleteDC(mem);
+        return;
+    }
+    const size_t bytes = size_t(width) * size_t(height) * 4;
+    std::vector<uint8_t> last(bytes);
+    bool haveLast = false;
+    while (WaitForSingleObject(work.stop, 0) == WAIT_TIMEOUT) {
+        if (!IsWindow(work.captureWindow) || !PrintWindow(work.captureWindow, mem, PW_RENDERFULLCONTENT)) {
+            haveLast = false;
+            if (WaitForSingleObject(work.stop, 250) == WAIT_OBJECT_0)
+                break;
+            continue;
+        }
+        auto* px = static_cast<uint8_t*>(bits);
+        for (size_t i = 3; i < bytes; i += 4)
+            px[i] = 255; // opaque, as the desktop is
+        const bool changed = !haveLast || std::memcmp(last.data(), px, bytes) != 0;
+        if (changed) {
+            std::memcpy(last.data(), px, bytes);
+            haveLast = true;
+            auto pic = std::make_unique<Picture>();
+            pic->width = width;
+            pic->height = height;
+            pic->origin = POINT{wr.left, wr.top};
+            pic->pixels.assign(px, px + bytes);
+            {
+                std::lock_guard g(work.lock);
+                work.picture = std::move(pic);
+            }
+            if (work.wake)
+                SetEvent(work.wake);
+        }
+        // A playing video changes every frame. A paused one only wakes the compositor looking for changes.
+        if (WaitForSingleObject(work.stop, changed ? 16 : 100) == WAIT_OBJECT_0)
+            break;
+    }
+    SelectObject(mem, oldBitmap);
+    DeleteObject(bitmap);
+    DeleteDC(mem);
 }
 
 void DesktopBackdrop::WallpaperLoop(Wallpaper& work)

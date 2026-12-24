@@ -95,6 +95,13 @@ void CheckClockAndBadgeSettings(Settings& settings, Settings& parsed)
     }
     EXPECT_TRUE(Settings::FromJson(LR"({})", Settings{}, parsed) && !parsed.magnifyNear) << "icons do not magnify above the bar unless chosen";
     EXPECT_TRUE(Settings::FromJson(LR"({})", Settings{}, parsed) && !parsed.remoteVisible) << "Atrium stays out of the screen's capture unless chosen";
+    EXPECT_TRUE(Settings::FromJson(LR"({})", Settings{}, parsed) && parsed.wallpaperEngineCompat) << "Live-wallpaper capture fallback is on by default";
+    {
+        Settings fallback;
+        fallback.wallpaperEngineCompat = false;
+        EXPECT_TRUE(Settings::FromJson(fallback.ToJson(), Settings{}, parsed) && !parsed.wallpaperEngineCompat)
+            << "The live-wallpaper capture fallback survives saving";
+    }
     {
         Settings remote;
         remote.remoteVisible = true;
