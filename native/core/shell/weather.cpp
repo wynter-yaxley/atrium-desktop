@@ -487,33 +487,104 @@ std::wstring WeatherSource::State::PlaceName(double lat, double lon, bool englis
     return name;
 }
 
+namespace {
+
+// Serialize Windows Geolocation calls across concurrent WeatherSource instances and reuse a
+// fresh coordinate fix without holding a mutex across WinRT async waits (#590).
+struct SharedWindowsGeo {
+    static constexpr ULONGLONG kCacheMs = 10ULL * 60 * 1000;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool busy = false;
+    bool hasFix = false;
+    double lat = 0.0;
+    double lon = 0.0;
+    ULONGLONG fixTickMs = 0;
+};
+
+SharedWindowsGeo& WindowsGeoCoord()
+{
+    static SharedWindowsGeo geo;
+    return geo;
+}
+
+} // namespace
+
 // Where the computer is: Windows' location service (when it lets desktop apps use it), else the
 // network's place. Never mix IP city names with Windows coordinates (#487).
 bool WeatherSource::State::Locate(double& lat, double& lon, std::wstring& city, bool english)
 {
     namespace geo = winrt::Windows::Devices::Geolocation;
     bool located = false;
-    try {
-        // Bounded: on some systems (#67) the access request never completes, which left the
-        // widget waiting for good.
-        auto access = geo::Geolocator::RequestAccessAsync();
-        if (!WaitWeatherAsync(access, shared_from_this(), lock_, wake_, quit_, std::chrono::seconds(5)))
-            return false;
-        if (access.GetResults() == geo::GeolocationAccessStatus::Allowed) {
-            geo::Geolocator locator;
-            auto position = locator.GetGeopositionAsync(std::chrono::minutes(30), std::chrono::seconds(15));
-            if (!WaitWeatherAsync(position, shared_from_this(), lock_, wake_, quit_, std::chrono::seconds(20)))
+    {
+        SharedWindowsGeo& shared = WindowsGeoCoord();
+        bool needQuery = false;
+        {
+            std::unique_lock g(shared.mu);
+            while (shared.busy && !quit_.load())
+                shared.cv.wait_for(g, std::chrono::milliseconds(100), [&] { return !shared.busy || quit_.load(); });
+            if (quit_.load())
                 return false;
-            auto at = position.GetResults().Coordinate().Point().Position();
-            lat = at.Latitude;
-            lon = at.Longitude;
-            located = IsValidWeatherCoords(lat, lon);
-        } else if (!quit_.load()) {
-            Log(L"weather: Windows' location is off for desktop apps; using the network's place");
+            const ULONGLONG now = GetTickCount64();
+            if (shared.hasFix && now >= shared.fixTickMs && now - shared.fixTickMs < SharedWindowsGeo::kCacheMs) {
+                lat = shared.lat;
+                lon = shared.lon;
+                located = true;
+            } else {
+                shared.busy = true;
+                needQuery = true;
+            }
         }
-    } catch (const winrt::hresult_error& e) {
-        if (!quit_.load())
-            Log(L"weather: Windows' location failed (0x%08X); using the network's place", static_cast<unsigned>(e.code()));
+        if (needQuery) {
+            struct BusyGuard {
+                SharedWindowsGeo& shared;
+                const bool& located;
+                const double& lat;
+                const double& lon;
+                BusyGuard(SharedWindowsGeo& s, const bool& ok, const double& la, const double& lo) : shared(s), located(ok), lat(la), lon(lo) {}
+                BusyGuard(const BusyGuard&) = delete;
+                BusyGuard& operator=(const BusyGuard&) = delete;
+                ~BusyGuard()
+                {
+                    {
+                        std::lock_guard g(shared.mu);
+                        if (located) {
+                            shared.hasFix = true;
+                            shared.lat = lat;
+                            shared.lon = lon;
+                            shared.fixTickMs = GetTickCount64();
+                        }
+                        shared.busy = false;
+                    }
+                    shared.cv.notify_all();
+                }
+            } guard{shared, located, lat, lon};
+
+            try {
+                // Bounded: on some systems (#67) the access request never completes, which left the
+                // widget waiting for good.
+                auto access = geo::Geolocator::RequestAccessAsync();
+                if (!WaitWeatherAsync(access, shared_from_this(), lock_, wake_, quit_, std::chrono::seconds(5)))
+                    return false;
+                if (access.GetResults() == geo::GeolocationAccessStatus::Allowed) {
+                    geo::Geolocator locator;
+                    auto position = locator.GetGeopositionAsync(std::chrono::minutes(30), std::chrono::seconds(15));
+                    if (!WaitWeatherAsync(position, shared_from_this(), lock_, wake_, quit_, std::chrono::seconds(20)))
+                        return false;
+                    auto at = position.GetResults().Coordinate().Point().Position();
+                    if (IsValidWeatherCoords(at.Latitude, at.Longitude)) {
+                        lat = at.Latitude;
+                        lon = at.Longitude;
+                        located = true;
+                    }
+                } else if (!quit_.load()) {
+                    Log(L"weather: Windows' location is off for desktop apps; using the network's place");
+                }
+            } catch (const winrt::hresult_error& e) {
+                if (!quit_.load())
+                    Log(L"weather: Windows' location failed (0x%08X); using the network's place", static_cast<unsigned>(e.code()));
+            }
+        }
     }
     if (quit_.load())
         return false;
@@ -835,6 +906,10 @@ WeatherSource::~WeatherSource()
     if (state_->quitEvent_)
         SetEvent(state_->quitEvent_);
     state_->wake_.notify_all();
+    {
+        std::lock_guard g(WindowsGeoCoord().mu);
+    }
+    WindowsGeoCoord().cv.notify_all();
     if (thread_.joinable())
         thread_.join();
 }

@@ -17,6 +17,7 @@
 #include <memory>
 #include <ranges>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -1104,4 +1105,51 @@ TEST(TrayMatchTest, GlyphToneSkipsColoredAppTilesAndKeepsMonochromeGlyphs)
             setBgra(p, 24, 24, 24, 255);
     });
     EXPECT_EQ(atrium::tray_detail::GlyphTone(darkColorTile), 0);
+}
+
+TEST(TrayMatchTest, HostCallbackNonClobberAndRememberedRestore)
+{
+    // Non-zero callback is not clobbered by NIF_MESSAGE with cb=0, while cb=0 upgrades on non-zero.
+    UINT cb = 0x8001;
+    ApplyHostIconCallback(cb, NIF_MESSAGE, 0);
+    EXPECT_EQ(cb, 0x8001u) << "#592: NIF_MESSAGE with cb=0 must not clobber an existing non-zero callback";
+
+    cb = 0;
+    ApplyHostIconCallback(cb, NIF_TIP, 0x8001);
+    EXPECT_EQ(cb, 0u) << "callback unchanged without NIF_MESSAGE";
+    ApplyHostIconCallback(cb, NIF_MESSAGE, 0x8001);
+    EXPECT_EQ(cb, 0x8001u) << "#592: cb=0 upgrades when later NIF_MESSAGE supplies a non-zero callback";
+    ApplyHostIconCallback(cb, NIF_MESSAGE, 0x8002);
+    EXPECT_EQ(cb, 0x8002u) << "non-zero callback updates to a new non-zero callback";
+
+    // Remembered callback restores on same live (hwnd, pid) across NIM_DELETE + NIM_ADD and rejects mismatches.
+    const HWND h1 = reinterpret_cast<HWND>(static_cast<uintptr_t>(0x1010));
+    const HWND h2 = reinterpret_cast<HWND>(static_cast<uintptr_t>(0x2020));
+    const std::wstring key = L"guid:{11111111-2222-3333-4444-555555555555}";
+    std::unordered_map<std::wstring, RememberedCallback> remembered;
+
+    // Never-seen icon (#317) with cb=0 stays 0.
+    UINT neverSeenCb = 0;
+    SyncRememberedHostCallback(remembered, key, h1, 100, neverSeenCb);
+    EXPECT_EQ(neverSeenCb, 0u) << "#317: icon that never had a non-zero callback stays 0";
+    EXPECT_TRUE(remembered.empty());
+
+    // Record live non-zero callback, then simulate NIM_DELETE + NIM_ADD with cb=0 for the same (hwnd, pid).
+    RememberHostCallback(remembered, key, h1, 100, 0x8001);
+    UINT restoredCb = 0;
+    SyncRememberedHostCallback(remembered, key, h1, 100, restoredCb);
+    EXPECT_EQ(restoredCb, 0x8001u) << "#592: remembered callback restores for same (hwnd, pid)";
+
+    // Different PID drops the stale remembered entry and leaves cb=0.
+    UINT diffPidCb = 0;
+    SyncRememberedHostCallback(remembered, key, h1, 200, diffPidCb);
+    EXPECT_EQ(diffPidCb, 0u) << "#592: recycled HWND with different PID must not inherit old callback";
+    EXPECT_FALSE(remembered.contains(key));
+
+    // Different HWND also drops the stale remembered entry and leaves cb=0.
+    RememberHostCallback(remembered, key, h1, 100, 0x8001);
+    UINT diffHwndCb = 0;
+    SyncRememberedHostCallback(remembered, key, h2, 100, diffHwndCb);
+    EXPECT_EQ(diffHwndCb, 0u) << "#592: different HWND must not inherit old callback";
+    EXPECT_FALSE(remembered.contains(key));
 }

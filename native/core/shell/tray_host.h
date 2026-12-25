@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -252,6 +253,7 @@ template<class IconT> inline void ApplyHostOwnerAndResetStaleArtwork(IconT& icon
 {
     if (ApplyHostOwnerIdentity(icon.hwnd, icon.pid, icon.exe, icon.packageFamily, msgHwnd, livePid, didQuery, queriedPid, std::move(queriedExe),
                                std::move(queriedFamily))) {
+        icon.callback = 0;
         icon.version = 0;
         icon.versionExplicit = false;
         icon.showTip = false;
@@ -262,6 +264,40 @@ template<class IconT> inline void ApplyHostOwnerAndResetStaleArtwork(IconT& icon
         icon.flash = {};
         icon.flashUntil = 0;
     }
+}
+
+struct RememberedCallback {
+    HWND hwnd = nullptr;
+    DWORD pid = 0;
+    UINT callback = 0;
+};
+
+// Never overwrite a known non-zero callback with 0 when an app re-adds/modifies its icon (#592).
+inline void ApplyHostIconCallback(UINT& callback, UINT flags, UINT incoming)
+{
+    if ((flags & NIF_MESSAGE) && (incoming != 0 || callback == 0))
+        callback = incoming;
+}
+
+template<class RememberMap> inline void RememberHostCallback(RememberMap& remembered, const std::wstring& key, HWND hwnd, DWORD pid, UINT callback)
+{
+    if (callback != 0 && hwnd && pid != 0)
+        remembered[key] = {hwnd, pid, callback};
+}
+
+template<class RememberMap> inline void SyncRememberedHostCallback(RememberMap& remembered, const std::wstring& key, HWND hwnd, DWORD pid, UINT& callback)
+{
+    if (callback != 0) {
+        RememberHostCallback(remembered, key, hwnd, pid, callback);
+        return;
+    }
+    const auto it = remembered.find(key);
+    if (it == remembered.end())
+        return;
+    if (it->second.hwnd == hwnd && it->second.pid == pid && pid != 0)
+        callback = it->second.callback;
+    else
+        remembered.erase(it);
 }
 
 struct FallbackArtworkJob {
@@ -512,6 +548,7 @@ private:
     mutable std::mutex mutex_;
     tray::TrayRestore restore_;
     std::map<std::wstring, HostIcon> icons_;
+    std::unordered_map<std::wstring, tray::RememberedCallback> rememberedCallbacks_;
     uint64_t nextAdded_ = 0, nextImage_ = 0;
     RECT anchor_{}, clicked_{}, hovered_{};
     std::wstring clickedKey_;

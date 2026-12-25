@@ -187,6 +187,14 @@ inline std::wstring FileStem(const std::wstring& path)
     return name;
 }
 
+// Multi-window browsers keep hidden uncomposited background windows (Startup Boost / extensions)
+// alive and never minimize user windows to the tray via SW_HIDE (#589).
+inline bool IsMultiWindowBrowserExe(const std::wstring& exe)
+{
+    const std::wstring stem = Lower(FileStem(exe));
+    return stem == L"msedge" || stem == L"chrome" || stem == L"firefox" || stem == L"brave" || stem == L"opera" || stem == L"vivaldi" || stem == L"chromium";
+}
+
 // A browser's web app (an installed site in its own window) is its own app, not the browser.
 inline bool IsWebApp(const std::wstring& aumid, const std::wstring& command)
 {

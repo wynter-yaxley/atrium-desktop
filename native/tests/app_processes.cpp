@@ -410,10 +410,57 @@ TEST(AppProcessesTest, PidScopedTerminationAndTree)
     EXPECT_EQ(WaitForSingleObject(fixture.children[2].get(), 0), static_cast<DWORD>(WAIT_TIMEOUT)) << "sibling instance B stays alive";
 }
 
+TEST(AppProcessesTest, BrowserExesSkipHiddenMainWindowRestore)
+{
+    const fs::path self = SelfPath();
+    ASSERT_FALSE(self.empty());
+    Fixture fixture;
+    ASSERT_FALSE(fixture.root.empty());
+
+    const auto normalExe = fixture.Copy(self, L"normal", L"probe.exe");
+    const auto edgeExe = fixture.Copy(self, L"browser", L"msedge.exe");
+    const auto evNormalName = L"Local\\AtriumHiddenNormal-" + std::to_wstring(GetCurrentProcessId());
+    const auto evEdgeName = L"Local\\AtriumHiddenEdge-" + std::to_wstring(GetCurrentProcessId());
+    Handle evNormal(CreateEventW(nullptr, TRUE, FALSE, evNormalName.c_str()), CloseHandle);
+    Handle evEdge(CreateEventW(nullptr, TRUE, FALSE, evEdgeName.c_str()), CloseHandle);
+    ASSERT_TRUE(evNormal && evEdge);
+
+    fixture.children.push_back(Spawn(normalExe, {L"--probe-hidden", evNormalName}));
+    fixture.children.push_back(Spawn(edgeExe, {L"--probe-hidden", evEdgeName}));
+    ASSERT_TRUE(bool(fixture.children[0]) && bool(fixture.children[1]));
+    ASSERT_EQ(WaitForSingleObject(evNormal.get(), 5000), WAIT_OBJECT_0);
+    ASSERT_EQ(WaitForSingleObject(evEdge.get(), 5000), WAIT_OBJECT_0);
+
+    const DWORD normalPid = GetProcessId(fixture.children[0].get());
+    const DWORD edgePid = GetProcessId(fixture.children[1].get());
+    EXPECT_NE(detail::FindHiddenMainWindowForExe(normalExe.wstring(), normalPid), nullptr) << "non-browser hidden main window is still found";
+    EXPECT_EQ(detail::FindHiddenMainWindowForExe(edgeExe.wstring(), edgePid), nullptr) << "#589: msedge.exe hidden background window is never restored";
+    for (const wchar_t* browser : {L"C:\\Apps\\chrome.exe", L"C:\\Apps\\firefox.exe", L"C:\\Apps\\brave.exe", L"C:\\Apps\\opera.exe", L"C:\\Apps\\vivaldi.exe",
+                                   L"C:\\Apps\\chromium.exe"})
+        EXPECT_EQ(detail::FindHiddenMainWindowForExe(browser), nullptr) << "#589: browser exe skipped";
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
 {
+    if (argc >= 3 && std::wstring(argv[1]) == L"--probe-hidden") {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.lpszClassName = L"AtriumHiddenProbe";
+        RegisterClassW(&wc);
+        HWND hidden = CreateWindowExW(0, wc.lpszClassName, L"Hidden Main", WS_OVERLAPPEDWINDOW, 100, 100, 800, 600, nullptr, nullptr, nullptr, nullptr);
+        if (!hidden)
+            return 1;
+        Handle ready(OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[2]), CloseHandle);
+        if (!ready || !SetEvent(ready.get()))
+            return 1;
+        Handle idle(CreateEventW(nullptr, TRUE, FALSE, nullptr), CloseHandle);
+        if (idle)
+            WaitForSingleObject(idle.get(), INFINITE);
+        DestroyWindow(hidden);
+        return 0;
+    }
     if (argc >= 3 && std::wstring(argv[1]) == L"--probe") {
         if (argc > 3) {
             std::vector<std::wstring> arguments{L"--probe", argv[2]};

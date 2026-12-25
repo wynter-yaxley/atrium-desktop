@@ -90,7 +90,8 @@ HWND FindHiddenMainWindowForExe(const std::wstring& exe, DWORD targetPid)
 {
     // WeChat and QQ keep login and internal windows around. Only the app can
     // reopen a closed chat through its tray callback, even with the right PID.
-    if (IsMultiInstanceMessenger(exe))
+    // Browsers keep hidden background windows alive and never hide user windows to tray (#589).
+    if (IsMultiInstanceMessenger(exe) || IsMultiWindowBrowserExe(exe))
         return nullptr;
     struct Look {
         const std::wstring* exe;

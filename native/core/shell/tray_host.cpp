@@ -140,8 +140,7 @@ void UpdateRecordIconFields(HostIcon& icon, DWORD message, const NotifyIconData3
                             uint64_t& nextImage, uint64_t imageBase)
 {
     icon.uid = nid.uID;
-    if (nid.uFlags & NIF_MESSAGE)
-        icon.callback = nid.uCallbackMessage;
+    tray::ApplyHostIconCallback(icon.callback, nid.uFlags, nid.uCallbackMessage);
     if ((nid.uFlags & NIF_ICON) && image) {
         icon.imageVersion = imageBase + ++nextImage;
         tray::RecordIconPicture(icon.flash, GetTickCount64(), HashIconImage(*image));
@@ -269,6 +268,10 @@ void TrayHost::Run()
     }
     if (IsWindow(w))
         RemovePropW(w, kTaskband), tray::RemoveTaskbarDpiProps(w), DestroyWindow(w);
+    {
+        std::lock_guard g(mutex_);
+        rememberedCallbacks_.clear();
+    }
     if (shown)
         UnhookWinEvent(shown);
     if (foreground)
@@ -491,6 +494,8 @@ LRESULT TrayHost::OnNotifyIcon(WPARAM w, const COPYDATASTRUCT* cds)
         // keeps the one it has rather than losing it to the host's broadcast.
         if ((again32->nid.uFlags & NIF_TIP) && !again32->nid.szTip[0])
             again32->nid.uFlags &= ~NIF_TIP;
+        if ((again32->nid.uFlags & NIF_MESSAGE) && !again32->nid.uCallbackMessage)
+            again32->nid.uFlags &= ~NIF_MESSAGE;
         COPYDATASTRUCT again{cds->dwData, cds->cbData, copy.data()};
         forwardResult = Forward(WM_COPYDATA, w, reinterpret_cast<LPARAM>(&again), &sent, &err);
     }
@@ -540,6 +545,7 @@ void TrayHost::Record(DWORD message, DWORD cbData, const void* nidPtr, HWND hwnd
         auto it = FindIconLocked(key, hasGuid, hwnd, nid.uID);
         if (message == NIM_DELETE) {
             if (it != icons_.end()) {
+                tray::RememberHostCallback(rememberedCallbacks_, it->second.key, it->second.hwnd, it->second.pid, it->second.callback);
                 icons_.erase(it), dirty_ = true;
                 ArmKeepTimer(window_.load(), true);
             }
@@ -569,10 +575,11 @@ void TrayHost::Record(DWORD message, DWORD cbData, const void* nidPtr, HWND hwnd
         HostIcon& icon = it->second;
         tray::ApplyHostOwnerAndResetStaleArtwork(icon, hwnd, livePid, didQuery, queriedPid, std::move(queriedExe), std::move(queriedFamily));
         UpdateRecordIconFields(icon, message, nid, hasVersion, std::move(image), nextImage_, kImageBase);
+        tray::SyncRememberedHostCallback(rememberedCallbacks_, icon.key, icon.hwnd, icon.pid, icon.callback);
         pendingArt = tray::ApplyFallbackCacheOrEnqueue(icon, fallbackCache_, fallbackInFlight_, kMaxArtworkQueue, nextImage_, kImageBase);
         if (message == NIM_ADD)
-            Log(L"tray host: add '%s' (%s) -> %ld", icon.tip.substr(0, icon.tip.find(L'\n')).c_str(),
-                icon.exe.empty() ? L"-" : PathFindFileNameW(icon.exe.c_str()), long(result));
+            Log(L"tray host: add '%s' (%s) flags=0x%X cb=0x%X -> %ld", icon.tip.substr(0, icon.tip.find(L'\n')).c_str(),
+                icon.exe.empty() ? L"-" : PathFindFileNameW(icon.exe.c_str()), nid.uFlags, icon.callback, long(result));
         dirty_ = true;
         ArmKeepTimer(window_.load(), true);
     }
@@ -810,6 +817,10 @@ void TrayHost::Prune()
     std::lock_guard g(mutex_);
     if (std::erase_if(icons_, [](const auto& item) { return item.second.hwnd && !IsWindow(item.second.hwnd); }))
         dirty_ = true;
+    std::erase_if(rememberedCallbacks_, [](const auto& item) {
+        const auto& entry = item.second;
+        return !entry.hwnd || !IsWindow(entry.hwnd) || PidOf(entry.hwnd) != entry.pid;
+    });
 }
 
 std::vector<HostIcon> TrayHost::Icons() const

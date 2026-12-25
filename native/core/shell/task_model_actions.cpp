@@ -77,7 +77,8 @@ void TaskModel::Impl::Launch(const std::wstring& key, bool newWindow)
         auto m = meta.find(key);
         const std::wstring exe = m != meta.end() ? m->second.source.exePath : std::wstring{};
         const bool wasRunning = !exe.empty() && detail::ProcessRuns(exe);
-        if (detail::ExecTaskLaunch(plan->file, plan->args, plan->dir, false) && wasRunning && MessengerOfProgram(exe) == Messenger::None)
+        const bool allowHiddenFallback = !newWindow && (!task || !task->multipleWindows) && !IsMultiWindowBrowserExe(exe);
+        if (detail::ExecTaskLaunch(plan->file, plan->args, plan->dir, false) && wasRunning && allowHiddenFallback && MessengerOfProgram(exe) == Messenger::None)
             fallback->Queue(std::nullopt, exe);
     }
 }
@@ -362,9 +363,7 @@ bool AllowsMultipleWindows(const PinnedApp& app)
         return *app.multipleWindows;
     if (IsWebApp(app.aumid, app.args))
         return false;
-    std::wstring exe = Lower(FileStem(app.path));
-    return exe == L"explorer" || Lower(app.aumid) == L"microsoft.windows.explorer" || exe == L"chrome" || exe == L"msedge" || exe == L"firefox" ||
-           exe == L"brave" || exe == L"opera" || exe == L"vivaldi" || exe == L"chromium";
+    return Lower(FileStem(app.path)) == L"explorer" || Lower(app.aumid) == L"microsoft.windows.explorer" || IsMultiWindowBrowserExe(app.path);
 }
 
 void TaskModel::Impl::Toggle(HWND w, bool inFront)
