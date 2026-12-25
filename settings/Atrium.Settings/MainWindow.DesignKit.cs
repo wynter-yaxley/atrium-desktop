@@ -121,7 +121,14 @@ public sealed partial class MainWindow
             Row(new CheckBox { IsChecked = true, MinWidth = 0 }, new CheckBox { MinWidth = 0 },
                 new RadioButton { IsChecked = true, MinWidth = 0, GroupName = "designradio" }, new RadioButton { MinWidth = 0, GroupName = "designradio" }));
         Add(Loc.T("Slider"), Loc.F("Track {0} · knob {1}", Design.ControlSliderTrack, Design.ControlSliderKnob),
-            new Slider { Style = StyleOf("SliderStyle"), Value = 60, MaxWidth = 240, Margin = new Thickness(-10, 0, 0, 0) });
+            new Slider
+            {
+                Style = StyleOf("SliderStyle"),
+                Value = 60,
+                Width = 240,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(-10, 0, 0, 0),
+            });
         var segments = new SegmentTrack();
         foreach (var (label, on) in new[] { (Loc.T("Day"), false), (Loc.T("Week"), true), (Loc.T("Month"), false) })
             segments.Children.Add(new RadioButton { GroupName = "designsegment", Content = label, IsChecked = on, Style = StyleOf("SegmentStyle") });
@@ -144,8 +151,8 @@ public sealed partial class MainWindow
             {
                 Style = StyleOf("SearchFieldStyle"),
                 PlaceholderText = Loc.T("Search"),
-                MaxWidth = 240,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Width = 240,
+                HorizontalAlignment = HorizontalAlignment.Left,
             });
 
         // Badge: count (red / 99+), dot, and status dots (green / orange / faint).
