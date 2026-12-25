@@ -5,7 +5,6 @@
 #include "render/continuous_corners.h"
 
 #include "clock.h"
-#include "crash_dump.h"
 #include "log.h"
 #include "settings.h"
 #include "shell/drop_paths.h"
@@ -57,8 +56,6 @@ template<class Action> void ForVisibleBars(const Action& action)
 }
 
 std::atomic<uint64_t> g_nextDropBarId{1};
-std::atomic<bool> g_renderDumpInFlight{false};
-std::atomic<uint64_t> g_renderDumpSeq{0};
 struct CaptureWindows {
     HWND visual, input, genieOverlay;
     bool visible;
@@ -1032,49 +1029,18 @@ void Bar::RenderThread()
 }
 
 // The render thread waits a second at most between passes unless it rests. One that has not
-// come round for kRenderHangMs is stuck inside a call (#364, #367): its stack is what tells where.
+// come round for kRenderHangMs is stuck inside a call (#364, #367); log the stall once without
+// taking an in-process minidump, which can deadlock on the loader lock during startup (#582).
 void Bar::WatchRender()
 {
     const ULONGLONG beat = renderBeat_.load(std::memory_order_relaxed);
     const ULONGLONG now = GetTickCount64();
     if (renderHangReported_ || !beat || now - beat < kRenderHangMs || !render_.joinable())
         return;
-    if (g_renderDumpInFlight.exchange(true, std::memory_order_acq_rel))
-        return;
     renderHangReported_ = true;
     const DWORD tid = GetThreadId(render_.native_handle());
     const ULONGLONG stalledMs = now - beat;
-    SYSTEMTIME t{};
-    GetLocalTime(&t);
-    const uint64_t seq = g_renderDumpSeq.fetch_add(1, std::memory_order_relaxed) % 1000;
-    wchar_t suffix[16]{};
-    swprintf_s(suffix, L"%03u%03llu.dmp", static_cast<unsigned>(t.wMilliseconds), static_cast<unsigned long long>(seq));
-    std::wstring name = FormatCrashDumpName(t, GetCurrentProcessId());
-    if (name.ends_with(L".dmp"))
-        name.replace(name.size() - 4, 4, suffix);
-    else
-        name += suffix;
-    struct RenderDumpJob {
-        DWORD tid = 0;
-        std::wstring logDir;
-        std::wstring name;
-        ULONGLONG stalledMs = 0;
-    };
-    auto job = std::make_unique<RenderDumpJob>(RenderDumpJob{tid, DataDirectory() + L"\\logs", std::move(name), stalledMs});
-    auto cb = [](PTP_CALLBACK_INSTANCE, PVOID ctx) {
-        std::unique_ptr<RenderDumpJob> j(static_cast<RenderDumpJob*>(ctx));
-        const CrashDumpResult dump = WriteCrashDump(j->logDir.c_str(), j->name.c_str(), j->tid, nullptr);
-        g_renderDumpInFlight.store(false, std::memory_order_release);
-        if (dump.wroteDump)
-            Log(L"render: no pass for %llu ms, the thread is stuck; its stack is in %s", j->stalledMs, j->name.c_str());
-        else
-            Log(L"render: no pass for %llu ms, the thread is stuck; no dump (%lu)", j->stalledMs, dump.error);
-    };
-    if (TrySubmitThreadpoolCallback(cb, job.get(), nullptr)) {
-        [[maybe_unused]] RenderDumpJob* raw = job.release();
-    } else {
-        g_renderDumpInFlight.store(false, std::memory_order_release);
-    }
+    Log(L"render: no pass for %llu ms, the thread is stuck (tid=%lu)", stalledMs, tid);
 }
 
 } // namespace atrium

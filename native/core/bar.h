@@ -386,7 +386,7 @@ private:
     void WatchPointer();   // while covered: the screen's bottom edge brings the bar up, leaving it lets it go
     void WatchNear(bool publish = true); // the pointer above the glass; a move publishes it with ordinary hover
     void UpdateNearWatch(); // starts or stops that watch (shown bar, hoverRise on)
-    void WatchRender();    // a stuck render thread: its stacks written once to a dump beside core.log
+    void WatchRender();    // logs once when the render thread stops coming round (without taking an in-process minidump)
     void WatchDisplays();  // summon the shared Dock on another display, after the hover delay
     void WatchDisplaysIfNeeded(bool displayChanged = false); // its timer, in the follow mode with several displays
     void Raise();

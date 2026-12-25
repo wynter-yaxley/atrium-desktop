@@ -203,7 +203,7 @@ LRESULT CALLBACK GenieMinimize::OverlayProc(HWND hwnd, UINT msg, WPARAM wParam, 
     if (msg == WM_TIMER && wParam == kHwIdleTimer) {
         KillTimer(hwnd, kHwIdleTimer);
         if (self->hwFlights_.empty()) {
-            ShowWindow(hwnd, SW_HIDE);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (self->hardwareHost_)
                 self->hardwareHost_->ClearGenieFlights();
         }
@@ -323,7 +323,7 @@ std::vector<std::function<void()>> GenieMinimize::DrainHardwareFlights()
     if (hwOverlay_) {
         KillTimer(hwOverlay_, kStateTimer);
         KillTimer(hwOverlay_, kHwIdleTimer);
-        ShowWindow(hwOverlay_, SW_HIDE);
+        SetWindowPos(hwOverlay_, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     std::vector<std::function<void()>> pendingCallbacks = stateMachine_.DrainOnShutdown([](HWND h) { return IsWindow(h) != FALSE; });
     for (HardwareFlight& f : hwFlights_) {

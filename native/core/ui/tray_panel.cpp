@@ -299,7 +299,7 @@ void TrayPanel::ShowTip()
     float wDip = 120.f, hDip = kMinH;
     winrt::com_ptr<IDWriteTextFormat> fmt;
     winrt::com_ptr<IDWriteTextLayout> layout;
-    if (dwrite_ && SUCCEEDED(UiTextFormat(dwrite_.get(), design::kTypeFootnote * s, DWRITE_FONT_WEIGHT_NORMAL, fmt.put()))) {
+    if (dwrite_ && SUCCEEDED(UiTextFormat(dwrite_.get(), design::kTypeFootnote * s, DWRITE_FONT_WEIGHT_MEDIUM, fmt.put()))) {
         fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         if (SUCCEEDED(UiTextLayout(dwrite_.get(), text, fmt.get(), (kMaxW - 2 * kPadX) * s, 10000 * s, layout.put()))) {
             DWRITE_TEXT_METRICS tm{};

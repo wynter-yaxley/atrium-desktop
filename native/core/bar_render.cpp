@@ -234,7 +234,6 @@ struct BarRender {
                 return Bar::SessionEnd::Switch;
             bar.renderBeat_.store(0, std::memory_order_relaxed);
             const DWORD w = WaitForMultipleObjects(2, first, FALSE, INFINITE);
-            bar.renderBeat_.store(GetTickCount64(), std::memory_order_relaxed);
             if (w == WAIT_OBJECT_0)
                 return Bar::SessionEnd::Exit;
         }
@@ -711,7 +710,11 @@ struct BarRender {
         }
         if (!capture && needPrimaryScreen && (duplicationRetryAtMs == 0 || GetTickCount64() >= duplicationRetryAtMs)) {
             bool deferred = false;
+            bar.renderBeat_.store(0, std::memory_order_relaxed);
+            const ULONGLONG captureInitStart = GetTickCount64();
             capture = SelectInitialCapture(gpu, deferred, stop);
+            if (const ULONGLONG elapsedMs = GetTickCount64() - captureInitStart; elapsedMs >= 1000)
+                Log(L"render: capture init took %llu ms", elapsedMs);
             if (!capture) {
                 paused = true;
                 return deferred;
@@ -810,14 +813,20 @@ struct BarRender {
         if (WaitForInitialSnapshot() == Bar::SessionEnd::Exit)
             return Bar::SessionEnd::Exit;
 
+        const ULONGLONG gpuInitStart = GetTickCount64();
         Gpu gpu = Gpu::ForMonitor(snap.hmonitor);
+        if (const ULONGLONG elapsedMs = GetTickCount64() - gpuInitStart; elapsedMs >= 1000)
+            Log(L"render: gpu init took %llu ms", elapsedMs);
         captureMonitor = snap.hmonitor;
         captureGeneration = snap.displayGeneration;
         remote = RemoteVisible();
         remoteBackdropMode = RemoteBackdropMode(snap.settings);
         Bar::SessionEnd stop = Bar::SessionEnd::Switch;
         bool deferred = false;
+        const ULONGLONG captureInitStart = GetTickCount64();
         std::unique_ptr<BackdropSource> capture = SelectInitialCapture(gpu, deferred, stop);
+        if (const ULONGLONG elapsedMs = GetTickCount64() - captureInitStart; elapsedMs >= 1000)
+            Log(L"render: capture init took %llu ms", elapsedMs);
         if (!capture && !deferred)
             return stop;
 

@@ -1124,7 +1124,7 @@ void MenuBar::ShowHoverTip()
     float wDip = 120.f, hDip = kTipMinH;
     winrt::com_ptr<IDWriteTextFormat> fmt;
     winrt::com_ptr<IDWriteTextLayout> layout;
-    if (dwrite_ && SUCCEEDED(UiTextFormat(dwrite_.get(), kTipFontPx * scale_, DWRITE_FONT_WEIGHT_NORMAL, fmt.put()))) {
+    if (dwrite_ && SUCCEEDED(UiTextFormat(dwrite_.get(), kTipFontPx * scale_, DWRITE_FONT_WEIGHT_MEDIUM, fmt.put()))) {
         fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         if (SUCCEEDED(UiTextLayout(dwrite_.get(), text, fmt.get(), (kMaxW - 2 * kTipPadX) * scale_, 10000 * scale_, layout.put()))) {
             DWRITE_TEXT_METRICS tm{};
