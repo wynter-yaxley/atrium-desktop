@@ -121,11 +121,10 @@ public sealed partial class MainWindow : Window, IDisposable
         LocalizeNav();
         RootGrid.Loaded += (_, _) =>
         {
-            Loc.Localize(RootGrid);
-            Loc.Localize(InspectorStack);
             ContinuousCorners.Install(RootGrid);
-            LoadStageArt(); // the Stage Manager page's pictures, ready before it opens
 #if ATRIUM_DEVELOPMENT
+            if (Environment.GetCommandLineArgs().Contains("--export-stage-art"))
+                LoadStageArt();
             ExportStageArtIfAsked();
 #endif
             if (!_windowLoaded) { _windowLoaded = true; ActivateCurrentPageAfterLoad(); }

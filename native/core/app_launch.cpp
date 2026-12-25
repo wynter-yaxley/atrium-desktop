@@ -15,8 +15,14 @@
 
 #include <shellapi.h>
 
+#include <cerrno>
 #include <chrono>
+#include <cstdint>
+#include <cwchar>
+#include <cwctype>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace atrium {
@@ -113,6 +119,74 @@ bool QuitOtherInstance(HWND other, DWORD timeoutMs, const std::wstring& expected
     return exited;
 }
 
+std::optional<int> SettingsPageIndex(const wchar_t* page)
+{
+    if (!page || !*page)
+        return std::nullopt;
+    static constexpr std::pair<std::wstring_view, int> kPages[] = {
+        {L"material", 0}, {L"shape", 1},      {L"dock", 2},     {L"notify", 3},     {L"widgets", 4},  {L"stage", 5},  {L"displays", 6}, {L"system", 7},
+        {L"design", 8},   {L"about", 9},      {L"start", 10},   {L"tray", 11},      {L"status", 12},  {L"clock", 13}, {L"ime", 14},     {L"nowplaying", 15},
+        {L"stacks", 16},  {L"launchpad", 17}, {L"menubar", 18}, {L"spotlight", 19}, {L"sidebar", 20}, {L"icons", 21},
+    };
+    const std::wstring_view id(page);
+    for (const auto& [name, index] : kPages) {
+        if (name == id)
+            return index;
+    }
+    return std::nullopt;
+}
+
+LPARAM SettingsWidgetTarget(const std::wstring& widget, bool addFrom)
+{
+    if (widget.empty() || widget.size() > 8)
+        return 0;
+    for (wchar_t ch : widget) {
+        if (!std::iswxdigit(ch))
+            return 0;
+    }
+    errno = 0;
+    wchar_t* end = nullptr;
+    const unsigned long parsed = std::wcstoul(widget.c_str(), &end, 16);
+    if (errno == ERANGE || end != widget.c_str() + widget.size())
+        return 0;
+    const uint32_t id = static_cast<uint32_t>(parsed);
+    return id == 0 ? 0 : (addFrom ? -static_cast<LPARAM>(id) : static_cast<LPARAM>(id));
+}
+
+bool ActivateExistingSettingsWindow(const std::wstring& exe, const wchar_t* page, const std::wstring& widget, bool addFrom)
+{
+    struct Match {
+        const std::wstring* exe = nullptr;
+        HWND hwnd = nullptr;
+    };
+    Match match{&exe, nullptr};
+    EnumWindows(
+        [](HWND hwnd, LPARAM data) -> BOOL {
+            if (!IsWindow(hwnd) || !GetPropW(hwnd, L"Atrium.Settings.Window"))
+                return TRUE;
+            auto* m = reinterpret_cast<Match*>(data);
+            if (!SameExecutableWindow(hwnd, *m->exe))
+                return TRUE;
+            m->hwnd = hwnd;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&match));
+    if (!match.hwnd || !IsWindow(match.hwnd))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(match.hwnd, &pid);
+    if (pid)
+        AllowSetForegroundWindow(pid);
+    ShowWindowAsync(match.hwnd, IsIconic(match.hwnd) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(match.hwnd);
+    if (const auto pageIndex = SettingsPageIndex(page)) {
+        constexpr UINT kOpenPageMessage = WM_APP + 31; // App.OpenPageMessage
+        if (!PostMessageW(match.hwnd, kOpenPageMessage, static_cast<WPARAM>(*pageIndex), SettingsWidgetTarget(widget, addFrom)))
+            return false;
+    }
+    return true;
+}
+
 void OpenSettingsImpl(const wchar_t* page, bool showErrorUi, const std::wstring& widget = {}, bool addFrom = false)
 {
     const std::wstring dir = ExeDir();
@@ -124,12 +198,14 @@ void OpenSettingsImpl(const wchar_t* page, bool showErrorUi, const std::wstring&
             break;
         up.resize(pos);
     }
-    std::wstring args = FormatSettingsLaunchArgs(page, DataDirectoryArgs());
-    if (!widget.empty())
-        args += (addFrom ? L" --add-from " : L" --widget ") + widget;
     for (const std::wstring& exe : candidates) {
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
             continue;
+        if (ActivateExistingSettingsWindow(exe, page, widget, addFrom))
+            return;
+        std::wstring args = FormatSettingsLaunchArgs(page, DataDirectoryArgs());
+        if (!widget.empty())
+            args += (addFrom ? L" --add-from " : L" --widget ") + widget;
         // The settings app keeps a single instance itself and activates it; fail closed if delegation fails.
         LaunchRequest req;
         req.target = exe;

@@ -15,6 +15,7 @@
     <!-- Needed for `dotnet publish` to include the compiled XAML (.xbf) and resources.pri. -->
     <EnableMsixTooling>true</EnableMsixTooling>
     <SelfContained>true</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <Nullable>enable</Nullable>
     <!-- CsWinRT generates the marshalling for collections bound to XAML (CsWinRT1030). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
