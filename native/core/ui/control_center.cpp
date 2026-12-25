@@ -208,6 +208,8 @@ void ControlCenter::Open(RECT anchor, RECT bar, Panel panel)
     pressed_.clear();
     dragging_.clear();
     states_.Clear();
+    systemMs_ = 0;
+    usageRows_.clear();
     ResetLists(Page::Main);
     panel_ = panel;
     alone_ = panel != Panel::All;

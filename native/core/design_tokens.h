@@ -206,7 +206,6 @@ inline constexpr float kControlMenuMaxWidth = 320;
 inline constexpr float kControlTooltipHeight = 24;
 inline constexpr float kControlTooltipPadX = 8;
 inline constexpr float kControlTooltipGap = 4;
-inline constexpr float kControlTooltipTail = 4;
 inline constexpr float kControlTooltipDelay = 450;
 inline constexpr float kControlScrollbarWidth = 4;
 inline constexpr float kControlScrollbarWidthHot = 6;

@@ -249,6 +249,7 @@ struct WidgetWorld {
     std::vector<BluetoothBattery> bluetooth; // the connected devices' batteries
     bool bluetoothRead = false;              // false until the first reading
     const NetworkMonitor* network = nullptr; // the link's rates and their minute of history
+    bool seen = true; // the widget is not wholly behind windows
     const MediaSnapshot* media = nullptr;    // the music widget's session (null: not read yet)
     IconImage mediaArt;                      // its art, corners rounded
     uint64_t mediaArtVersion = 0;

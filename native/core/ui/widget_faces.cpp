@@ -637,7 +637,7 @@ std::wstring LinkText(double mbps)
 
 // The top of the graph: the fastest second of the window, rounded up to 1, 2 or 5 times a power of
 // ten. An idle link keeps a floor, so its few hundred bytes do not fill the chart.
-float GraphTop(const std::vector<NetworkRate>& h)
+float GraphTop(std::span<const NetworkRate> h)
 {
     float peak = 0;
     for (const NetworkRate& r : h)
@@ -649,18 +649,24 @@ float GraphTop(const std::vector<NetworkRate>& h)
     return (m <= 1.f ? 1.f : m <= 2.f ? 2.f : m <= 5.f ? 5.f : 10.f) * e;
 }
 
-// One series of the graph: a line of capsules with the newest second on the right edge, so the
-// minute fills in from the right instead of two points stretching across the whole width.
-void GraphLine(Canvas& c, const std::vector<NetworkRate>& h, bool out, float l, float t, float r, float b, float top, D2D1_COLOR_F ink)
+// Both series of the last minute over their baseline. The scale moves with the second that changes it.
+void NetworkGraph(Canvas& c, const NetworkSnapshot& net, D2D1_RECT_F plot, D2D1_COLOR_F track, D2D1_COLOR_F downInk, D2D1_COLOR_F upInk)
 {
-    const size_t n = h.size();
-    if (n < 2)
+    c.Line(plot.left, plot.bottom, plot.right, plot.bottom, track);
+    const std::span<const NetworkRate> all = net.history;
+    if (all.size() < 2)
         return;
-    auto y = [&](const NetworkRate& s) { return b - (b - t) * std::min(std::max(out ? s.up : s.down, 0.f), top) / top; };
-    const float step = (r - l) / float(kNetworkPoints - 1), x0 = r - step * float(n - 1);
-    for (size_t i = 1; i < n; ++i)
-        c.Capsule(x0 + step * float(i - 1), y(h[i - 1]), x0 + step * float(i), y(h[i]), ink, 1.6f);
-    c.Circle(r, y(h[n - 1]), 1.8f, ink);
+    const float arrived = kit::TrendArrived(c, net.sampledMs);
+    const float before = GraphTop(all.first(all.size() - 1)), after = GraphTop(all.last(std::min(all.size(), kNetworkPoints)));
+    const float top = before + (after - before) * arrived;
+    auto series = [&](float NetworkRate::* rate, D2D1_COLOR_F ink, float fill) {
+        std::vector<float> levels;
+        for (const NetworkRate& r : all)
+            levels.push_back(std::clamp(r.*rate / top, 0.f, 1.f));
+        kit::Trend(c, plot, levels, int(kNetworkPoints), arrived, ink, fill);
+    };
+    series(&NetworkRate::down, downInk, 0.42f);
+    series(&NetworkRate::up, upInk, 0.24f);
 }
 
 // A rate: its arrow (down for what comes in), then the value at `font` with the unit on the same baseline.
@@ -673,9 +679,11 @@ void PaintRateLine(Canvas& c, D2D1_COLOR_F textInk, D2D1_COLOR_F subInk, float l
     const float aw = Canvas::ArrowWidth(font);
     c.Arrow(left + aw / 2, (top + bottom) / 2, font, !out, seriesInk);
     const float x = left + aw + design::kSpaceXs;
-    c.Text(value, D2D1::RectF(x, top, right, bottom), font, textInk, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     const float tw = c.TextWidth(value, font, DWRITE_FONT_WEIGHT_SEMI_BOLD), shift = 0.381f * (font - unitSize);
+    c.BeginInkArea(D2D1::RectF(x, top, x + tw + 4 + unitSize * 2, bottom)); // one ink for the value and its unit
+    c.Text(value, D2D1::RectF(x, top, right, bottom), font, textInk, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     c.Text(unit, D2D1::RectF(x + tw + 4, top + shift, x + tw + 4 + unitSize * 5, bottom + shift), unitSize, subInk, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    c.EndInkArea();
 }
 
 // The link's traffic: what comes in and what goes out, each with its arrow, the last minute of both
@@ -700,18 +708,17 @@ void PaintNetworkFace(Canvas& c, WidgetSize size, const WidgetWorld& w, const Pa
         c.Text(speed.empty() ? n->Name() : n->Name() + L" · " + speed, D2D1::RectF(fw / 2 - 60, pad - 1, fw - pad - 1, pad + 16), design::kTypeCaption, p.sub,
                DWRITE_FONT_WEIGHT_NORMAL, 2);
     }
+    NetworkSnapshot net = n->Snapshot();
+    if (!w.seen)
+        net.sampledMs = 0; // nobody to see it come in
     if (compact) {
-        const std::vector<NetworkRate>& history = n->History();
-        const float top = GraphTop(history);
         PaintRateLine(c, p.text, p.sub, pad, fw - pad, 32, 60, n->DownBps(), false, design::kTypeTitle, design::kTypeCaption, down);
         PaintRateLine(c, p.text, p.sub, pad, fw - pad, 62, 84, n->UpBps(), true, design::kTypeHeadline, design::kTypeCaption, up);
-        c.Line(pad, 126, fw - pad, 126, p.track);
-        GraphLine(c, history, false, pad, 90, fw - pad, 126, top, down);
-        GraphLine(c, history, true, pad, 90, fw - pad, 126, top, up);
+        NetworkGraph(c, net, D2D1::RectF(pad, 90, fw - pad, 126), p.track, down, up);
         c.Text(n->Name(), D2D1::RectF(pad + 1, fh - pad - 14, fw - pad, fh - pad + 1), design::kTypeCaption, p.sub);
         return;
     }
-    PaintNetworkCardBody(c, n->Snapshot(), D2D1::RectF(pad, 34, fw - pad, 154), p.text, p.sub, p.track, down, up);
+    PaintNetworkCardBody(c, net, D2D1::RectF(pad, 34, fw - pad, 154), p.text, p.sub, p.track, down, up);
 }
 
 // Notes and reminders share the wrapped text layout for selection, hit testing and the caret.
@@ -929,12 +936,9 @@ void PaintNetworkCardBody(Canvas& c, const NetworkSnapshot& net, D2D1_RECT_F box
                           D2D1_COLOR_F upInk)
 {
     const float y0 = box.top;
-    const float top = GraphTop(net.history);
     PaintRateLine(c, text, sub, box.left, box.right, y0, y0 + 38, net.downBps, false, design::kTypeLargeTitle, design::kTypeFootnote, downInk);
     PaintRateLine(c, text, sub, box.left, box.right, y0 + 40, y0 + 62, net.upBps, true, design::kTypeTitle, design::kTypeCaption, upInk);
-    c.Line(box.left, y0 + 102, box.right, y0 + 102, track);
-    GraphLine(c, net.history, false, box.left, y0 + 68, box.right, y0 + 102, top, downInk);
-    GraphLine(c, net.history, true, box.left, y0 + 68, box.right, y0 + 102, top, upInk);
+    NetworkGraph(c, net, D2D1::RectF(box.left, y0 + 68, box.right, y0 + 102), track, downInk, upInk);
     c.Text(TrFormat(L"Received %s · sent %s", BytesText(net.downBytes).c_str(), BytesText(net.upBytes).c_str()),
            D2D1::RectF(box.left, y0 + 106, box.right, y0 + 120), design::kTypeCaption, sub);
 }

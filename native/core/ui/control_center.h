@@ -142,8 +142,8 @@ private:
     static constexpr int kDays = 5;
     // The menu bar's network speed card (matching the medium Network widget body).
     static constexpr float kNetBodyH = 136, kNetEmptyH = 88;
-    // The system page: the rings, the last minute's line, an app's row.
-    static constexpr float kSysTilesH = 100, kSysGraphH = design::kRowXl + design::kSpaceS, kSysRowH = design::kRowS;
+    // The system page: which value, the value itself, its last minute, an app's row.
+    static constexpr float kSysPickH = design::kRowL, kSysNowH = design::kRowXl, kSysGraphH = 96, kSysRowH = design::kRowS;
     // The VPN empty state: 32 icon + gaps + title + two-line note + 24 vertical padding each side.
     static constexpr float kVpnEmptyH = 148;
     // Every page's list shows at most kListRows rows; more scroll within (PaintList).
@@ -234,8 +234,11 @@ private:
     void PaintWeatherDays(Canvas& c, const Theme& t, float y);
     void PaintNetwork(Canvas& c, const Theme& t, D2D1_RECT_F card);
     void PaintSystem(Canvas& c, const Theme& t, D2D1_RECT_F card);
-    void PaintSystemGraph(Canvas& c, const Theme& t, float y);
-    void PaintSystemApps(Canvas& c, const Theme& t, float y);
+    void StepSystem(Canvas& c);
+    void PaintSystemPick(Canvas& c, const Theme& t, float y);
+    void PaintSystemNow(Canvas& c, const Theme& t, float y);
+    void PaintSystemGraph(Canvas& c, float y, D2D1_COLOR_F tint);
+    void PaintSystemApps(Canvas& c, const Theme& t, float y, D2D1_COLOR_F tint);
     float SystemHeight() const;
     void OnAppUsage();
     bool ActivateSystem(const std::wstring& id);
@@ -518,6 +521,14 @@ private:
     NetworkSnapshot network_;
     std::deque<std::array<int, 3>> system_; // the last minute, by SystemMetric
     SystemMetric metric_ = SystemMetric::Cpu;
+    // The system page in motion: how much of each value it shows (all of metric_'s at rest), the values as
+    // they count, and each app's row on its way to its place.
+    struct UsageRow {
+        float place = 0, share = 0, shown = 0;
+    };
+    std::array<float, 3> metricMix_{}, metricNow_{};
+    std::map<std::wstring, UsageRow> usageRows_;
+    double sampleMs_ = 0, systemMs_ = 0, systemDt_ = 0; // the newest sample; the page's last frame (0: none since it opened) and the time since
     std::weak_ptr<const GpuEngines> engines_;
     std::unique_ptr<AppUsageReader> usageReader_;
     AppUsageReading usage_;

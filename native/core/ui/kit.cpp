@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace atrium::kit {
 
@@ -548,17 +549,12 @@ D2D1_SIZE_F TooltipSize(Canvas& c, const std::wstring& text, float maxWidth)
     return {std::min(maxWidth, std::ceil(sz.width) + 2 * kPadX), std::max(kMinH, std::ceil(sz.height) + 2 * kPadY)};
 }
 
-void Tooltip(Canvas& c, const Theme& t, D2D1_RECT_F r, const std::wstring& text, float tailHeight, float tipX)
+void Tooltip(Canvas& c, const Theme& t, D2D1_RECT_F r, const std::wstring& text)
 {
     const float h = r.bottom - r.top;
     const float radius = std::min(h / 2, design::kControlTooltipHeight / 2);
-    if (tailHeight > 0) {
-        c.Callout(r, radius, tipX, 12, tailHeight, 8, Solid(t));
-        c.CalloutStroke(r, radius, tipX, 12, tailHeight, 8, t.border, 1.f);
-    } else {
-        c.Fill(r, radius, Solid(t));
-        c.Stroke(r, radius, t.border, 1.f);
-    }
+    c.Fill(r, radius, Solid(t));
+    c.Stroke(r, radius, t.border, 1.f);
     const NoHalo plain(c, true);
     const bool multi = h > design::kControlTooltipHeight + 1.f || text.find(L'\n') != std::wstring::npos;
     const float padY = multi ? design::kSpaceXs : 0.f;
@@ -697,6 +693,60 @@ void Avatar(Canvas& c, const Theme& t, D2D1_RECT_F r, const std::wstring& name, 
         const NoHalo plain(c, true);
         c.Text(name.substr(0, 1), r, d * 0.45f, t.accentText, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
     }
+}
+
+float TrendArrived(Canvas& c, double sampledMs)
+{
+    const float arrived = motion::EaseOut(float((c.now - sampledMs) / 700));
+    if (arrived < 1)
+        c.Continue();
+    return arrived;
+}
+
+void Trend(Canvas& c, D2D1_RECT_F plot, std::span<const float> levels, int points, float arrived, D2D1_COLOR_F ink, float fill)
+{
+    const size_t n = levels.size();
+    if (n < 2)
+        return;
+    // Slopes that never carry the curve past its points.
+    std::vector<float> slope(n);
+    for (size_t i = 1; i + 1 < n; ++i)
+        if (const float a = levels[i] - levels[i - 1], b = levels[i + 1] - levels[i]; a * b > 0)
+            slope[i] = 2 * a * b / (a + b);
+    const float width = plot.right - plot.left, height = plot.bottom - plot.top, step = width / float(points - 1);
+    const float end = float(n - 2) + arrived; // where the line has got to, in samples
+    auto at = [&](float s) {
+        const size_t i = std::min(size_t(s), n - 2);
+        const float u = s - float(i), v = 1 - u;
+        const float level = v * v * (1 + 2 * u) * levels[i] + u * v * v * slope[i] + u * u * (3 - 2 * u) * levels[i + 1] - u * u * v * slope[i + 1];
+        return D2D1::Point2F(plot.right - (end - s) * step, plot.bottom - height * level);
+    };
+    std::vector<D2D1_POINT_2F> line;
+    const float begin = std::max(0.f, end - float(points - 1));
+    const int quarters = int(std::ceil((end - begin) * 4));
+    line.reserve(size_t(quarters) + 1);
+    for (int i = 0; i < quarters; ++i)
+        line.push_back(at(begin + float(i) / 4));
+    line.push_back(at(end));
+
+    const float x0 = line.front().x, span = std::max(plot.right - x0, 1.f), soft = std::min(48.f, width * 0.15f);
+    const D2D1_GRADIENT_STOP across[] = {{0, D2D1::ColorF(0, 0.f)},
+                                         {std::min(soft / span, 0.5f), D2D1::ColorF(0, 1.f)},
+                                         {std::max(1 - soft * 0.7f / span, 0.5f), D2D1::ColorF(0, 1.f)},
+                                         {1, D2D1::ColorF(0, 0.f)}};
+    const D2D1_GRADIENT_STOP down[] = {{0, Alpha(ink, fill)}, {1, Alpha(ink, 0)}};
+    std::vector<D2D1_POINT_2F> area = line;
+    area.push_back(D2D1::Point2F(plot.right, plot.bottom));
+    area.push_back(D2D1::Point2F(x0, plot.bottom));
+    const float peak = std::ranges::min(line, {}, &D2D1_POINT_2F::y).y;
+    c.BeginFade(D2D1::Point2F(x0, 0), D2D1::Point2F(plot.right, 0), across, plot);
+    c.Path(area, 0, D2D1::Point2F(0, std::min(peak, plot.bottom - height * 0.3f)), D2D1::Point2F(0, plot.bottom), down);
+    c.EndFade();
+    const float stroke = height > 60 ? 2.f : 1.6f;
+    const D2D1_GRADIENT_STOP in[] = {{0, Alpha(ink, 0)}, {1, ink}};
+    c.Path(line, stroke, D2D1::Point2F(x0, 0), D2D1::Point2F(x0 + soft, 0), in);
+    c.Circle(line.back().x, line.back().y, stroke * 3.5f, Alpha(ink, 0.24f));
+    c.Circle(line.back().x, line.back().y, stroke * 1.75f, ink);
 }
 
 void Ring(Canvas& c, const Theme& t, D2D1_POINT_2F centre, float radius, float fraction, D2D1_COLOR_F fill)

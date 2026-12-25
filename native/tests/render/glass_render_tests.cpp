@@ -232,11 +232,11 @@ TEST(GlassRenderTest, AppNamesStayReadableAcrossLightAndDarkWindows)
         EXPECT_EQ(wrong, 0) << "row " << row << ", x " << left << " to " << right;
     };
     checkInk(0, 30, 150, true); // empty space in the row must not affect the label
-    checkInk(1, 30, 150, true);
-    checkInk(1, 150, 420, false);
+    checkInk(1, 20, 140, true); // each word in one ink, changing in the gap between them
+    checkInk(1, 165, 420, false);
     checkInk(2, 30, 150, false); // the selection's white ink stays white on accent
-    checkInk(3, 30, 150, false);
-    checkInk(3, 150, 420, true);
+    checkInk(3, 20, 140, false);
+    checkInk(3, 165, 420, true);
 }
 
 TEST(GlassRenderTest, SolidBackdropOpaqueInteriorAndShadow)

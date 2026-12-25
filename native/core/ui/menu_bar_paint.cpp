@@ -928,10 +928,12 @@ void MenuBar::PaintSysMon(Canvas& c, const Item& it, D2D1_COLOR_F ink)
         EntryText(c, std::to_wstring(std::clamp(pct, 0, 100)) + L"%", x, it.text, ink, 2);
         x += it.text + kGroupGap;
     };
+    c.BeginInkArea(D2D1::RectF(it.left, 0, it.right, kHeight)); // one ink for the whole entry
     metric(L"CPU", sysMon_.cpu);
     if (sysMon_.gpu >= 0)
         metric(L"GPU", sysMon_.gpu);
     metric(L"RAM", sysMon_.ram);
+    c.EndInkArea();
 }
 
 // What is sung in the bar's ink, the rest in its grey; a line longer than the room scrolls under soft ends.

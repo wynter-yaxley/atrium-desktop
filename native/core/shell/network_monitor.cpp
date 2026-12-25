@@ -1,5 +1,6 @@
 #include "shell/network_monitor.h"
 
+#include "clock.h"
 #include <memory>
 #include <utility>
 
@@ -68,7 +69,7 @@ template<typename TrafficMap> void ComputeRates(const MIB_IF_ROW2& pick, const T
     downBytes += down * dt;
     upBytes += up * dt;
     history.push_back(NetworkRate{float(down), float(up)});
-    if (history.size() > kNetworkPoints)
+    if (history.size() > kNetworkPoints + 1)
         history.erase(history.begin());
 }
 
@@ -117,6 +118,7 @@ void NetworkMonitor::Observe(const MIB_IF_TABLE2& table, uint64_t now)
     if (fresh) // a link that is new to the widget, or a silence: the graph starts over
         history_.clear();
     lastMs_ = now;
+    sampledMs_ = ClockMs();
 }
 
 } // namespace atrium

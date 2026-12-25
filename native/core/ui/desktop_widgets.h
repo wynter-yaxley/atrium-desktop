@@ -214,6 +214,7 @@ private:
     void OnShelfDropFiles(Widget* w, const std::vector<std::wstring>& paths);
     void Menu(Widget& w);
     void Activate(Widget& w);
+    static bool Seen(const Widget& w);
     void Paint(Widget& w, Canvas& c);
     void StepBars(Widget& w, Canvas& c); // a music widget's bars, a frame on
     static float GlideScroll(Widget& w, Canvas& c);

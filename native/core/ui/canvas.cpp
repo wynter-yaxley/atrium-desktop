@@ -60,6 +60,25 @@ std::optional<float> TextInkBoundary(const InkField& ink, D2D1_RECT_F bounds, co
     return (float(edge) * ink.cellX - transform._31) / transform._11;
 }
 
+// The gap between words nearest `x` (px, from the layout's left edge), so each word keeps one ink; none within a single word.
+std::optional<float> WordGap(IDWriteTextLayout* layout, float left, float right, float x)
+{
+    UINT32 count = 0;
+    layout->GetClusterMetrics(nullptr, 0, &count);
+    std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+    if (FAILED(layout->GetClusterMetrics(clusters.data(), count, &count)))
+        return {};
+    std::optional<float> best;
+    float at = left;
+    for (const auto& cluster : clusters) {
+        const float middle = at + cluster.width / 2;
+        if (cluster.isWhitespace && middle < right && (!best || std::fabs(middle - x) < std::fabs(*best - x)))
+            best = middle;
+        at += cluster.width;
+    }
+    return best;
+}
+
 } // namespace
 
 D2D1_RECT_F Canvas::Px(D2D1_RECT_F r) const { return D2D1::RectF(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale); }
@@ -120,47 +139,6 @@ void Canvas::Callout(D2D1_RECT_F body, float radius, float tipX, float halfWidth
     d2d_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     const auto size = s_.calloutMask_->GetSize();
     d2d_->FillOpacityMask(s_.calloutMask_.get(), brush, D2D1_OPACITY_MASK_CONTENT_GRAPHICS,
-                          D2D1::RectF(rect.left, rect.top, rect.left + size.width, rect.top + size.height), D2D1::RectF(0, 0, size.width, size.height));
-    d2d_->SetAntialiasMode(antialias);
-}
-
-void Canvas::CalloutStroke(D2D1_RECT_F body, float radius, float tipX, float halfWidth, float tailHeight, float tailInset, D2D1_COLOR_F color, float width)
-{
-    if (tailHeight <= 0) {
-        Stroke(body, radius, color, width);
-        return;
-    }
-    auto rect = Px(body);
-    rect = D2D1::RectF(std::round(rect.left), std::round(rect.top), std::round(rect.right), std::round(rect.bottom));
-    const float bw = rect.right - rect.left, bh = rect.bottom - rect.top;
-    if (bw <= 0 || bh <= 0 || width <= 0)
-        return;
-    const float strokePx = width * scale;
-    const std::array<float, 8> key{bw,      bh, radius * scale, std::round(tipX * scale) - rect.left, halfWidth * scale, tailHeight * scale, tailInset * scale,
-                                   strokePx};
-    if (!s_.calloutStrokeMask_ || key != s_.calloutStrokeMaskKey_) {
-        const UINT32 w = UINT32(std::ceil(bw)), h = UINT32(std::ceil(bh + key[5]));
-        std::vector<BYTE> pixels(size_t(w) * h);
-        for (UINT32 y = 0; y < h; ++y)
-            for (UINT32 x = 0; x < w; ++x) {
-                const float d = CalloutEdge(float(x) + 0.5f, float(y) + 0.5f, key[0], key[1], key[2], key[3], key[4], key[5], key[6]);
-                const float outer = std::clamp(0.5f - d, 0.f, 1.f);
-                const float inner = std::clamp(0.5f - (d + strokePx), 0.f, 1.f);
-                pixels[size_t(y) * w + x] = BYTE(std::lround(255 * std::max(0.f, outer - inner)));
-            }
-        s_.calloutStrokeMask_ = nullptr;
-        const auto properties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
-        if (FAILED(d2d_->CreateBitmap(D2D1::SizeU(w, h), pixels.data(), w, properties, s_.calloutStrokeMask_.put())))
-            return;
-        s_.calloutStrokeMaskKey_ = key;
-    }
-    ID2D1SolidColorBrush* brush = Brush(color);
-    if (!brush)
-        return;
-    const auto antialias = d2d_->GetAntialiasMode();
-    d2d_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-    const auto size = s_.calloutStrokeMask_->GetSize();
-    d2d_->FillOpacityMask(s_.calloutStrokeMask_.get(), brush, D2D1_OPACITY_MASK_CONTENT_GRAPHICS,
                           D2D1::RectF(rect.left, rect.top, rect.left + size.width, rect.top + size.height), D2D1::RectF(0, 0, size.width, size.height));
     d2d_->SetAntialiasMode(antialias);
 }
@@ -449,6 +427,11 @@ void Canvas::Text(const std::wstring& s, D2D1_RECT_F r, float size, D2D1_COLOR_F
             D2D1_MATRIX_3X2_F transform;
             d2d_->GetTransform(&transform);
             boundary = TextInkBoundary(ink, Px(under), transform);
+            if (boundary) {
+                boundary = WordGap(layout.get(), metrics.left, metrics.left + metrics.width, *boundary - p.left);
+                if (boundary)
+                    *boundary += p.left;
+            }
         }
     }
     const float offset = std::max(1.f, scale * 0.6f);
@@ -779,6 +762,36 @@ void Canvas::EndBlur(float radius, bool fine)
         d2d_->DrawImage(list.get());
     }
     d2d_->SetTransform(transform);
+}
+
+void Canvas::Path(std::span<const D2D1_POINT_2F> points, float width, D2D1_POINT_2F from, D2D1_POINT_2F to, std::span<const D2D1_GRADIENT_STOP> stops)
+{
+    std::vector<D2D1_GRADIENT_STOP> faded(stops.begin(), stops.end());
+    for (auto& stop : faded)
+        stop.color.a *= alpha_;
+    std::vector<D2D1_POINT_2F> px;
+    for (const auto& p : points)
+        px.push_back(D2D1::Point2F(p.x * scale, p.y * scale));
+    winrt::com_ptr<ID2D1Factory> f;
+    d2d_->GetFactory(f.put());
+    winrt::com_ptr<ID2D1PathGeometry> path;
+    winrt::com_ptr<ID2D1GeometrySink> sink;
+    winrt::com_ptr<ID2D1GradientStopCollection> collection;
+    winrt::com_ptr<ID2D1LinearGradientBrush> brush;
+    if (px.size() < 2 || FAILED(f->CreatePathGeometry(path.put())) || FAILED(path->Open(sink.put())))
+        return;
+    sink->BeginFigure(px.front(), width > 0 ? D2D1_FIGURE_BEGIN_HOLLOW : D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddLines(px.data() + 1, UINT32(px.size() - 1));
+    sink->EndFigure(width > 0 ? D2D1_FIGURE_END_OPEN : D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close()) || FAILED(d2d_->CreateGradientStopCollection(faded.data(), UINT32(faded.size()), collection.put())) ||
+        FAILED(d2d_->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties(D2D1::Point2F(from.x * scale, from.y * scale), D2D1::Point2F(to.x * scale, to.y * scale)), collection.get(),
+            brush.put())))
+        return;
+    if (width > 0)
+        d2d_->DrawGeometry(path.get(), brush.get(), width * scale, RoundStroke(d2d_, &s_.roundStroke_));
+    else
+        d2d_->FillGeometry(path.get(), brush.get());
 }
 
 void Canvas::BeginFade(D2D1_POINT_2F from, D2D1_POINT_2F to, std::span<const D2D1_GRADIENT_STOP> stops, D2D1_RECT_F contentBounds)

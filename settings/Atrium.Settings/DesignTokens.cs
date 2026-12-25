@@ -196,7 +196,6 @@ internal static class Design
     public const double ControlTooltipHeight = 24;
     public const double ControlTooltipPadX = 8;
     public const double ControlTooltipGap = 4;
-    public const double ControlTooltipTail = 4;
     public const double ControlTooltipDelay = 450;
     public const double ControlScrollbarWidth = 4;
     public const double ControlScrollbarWidthHot = 6;

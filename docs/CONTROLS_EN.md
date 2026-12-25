@@ -183,7 +183,7 @@ Context menus, dropdowns and popup menus are the same control.
 
 ### Tooltip
 
-Footnote, 24-tall capsule, horizontal padding 8, gap 4 from its owning element. Appears after 450 ms hover and disappears immediately on leave. Carries a 4 tail when pointing at a taskbar icon.
+Footnote, 24-tall capsule, horizontal padding 8, gap 4 from its owning element. Appears after 450 ms hover and disappears immediately on leave.
 
 | Part | Specification |
 | --- | --- |
@@ -191,7 +191,7 @@ Footnote, 24-tall capsule, horizontal padding 8, gap 4 from its owning element. 
 | Text | Text (light or dark ink matching the fill); maximum width 320, wrapping with vertical padding 4 and radius 12 |
 | Stroke and shadow | 1 Border; elevation 6 |
 
-Menu bar tooltips, taskbar label tooltips, control centre button tooltips, truncated names in the Start menu and Launchpad, names in widgets, tray tooltips and Settings tooltips are all this control.
+Menu bar tooltips, control centre button tooltips, truncated names in the Start menu and Launchpad, names in widgets, tray tooltips and Settings tooltips are all this control. The taskbar's name bubble is glass; see [DESIGN_EN.md](DESIGN_EN.md).
 
 ### Scrollbar
 

@@ -873,6 +873,10 @@ void DesktopWidgets::OnHostTimer(WPARAM timerId)
         Restack();
         break;
     case kGlideTimer: Glide(); break;
+    case kTrendTimer:
+        KillTimer(host_, kTrendTimer);
+        InvalidateKind(WidgetKind::Network);
+        break;
     case kShelfDragTimer: ShelfDragTick(); break;
     case kSaveTimer:
         KillTimer(host_, kSaveTimer);
@@ -1227,6 +1231,19 @@ float DesktopWidgets::GlideScroll(Widget& w, Canvas& c)
     return w.shownScroll;
 }
 
+// Whether its middle or a corner shows between the windows over the desktop.
+bool DesktopWidgets::Seen(const Widget& w)
+{
+    const RECT r = w.surface->Rect();
+    const LONG dx = (r.right - r.left) / 8, dy = (r.bottom - r.top) / 8;
+    const POINT points[] = {{(r.left + r.right) / 2, (r.top + r.bottom) / 2},
+                            {r.left + dx, r.top + dy},
+                            {r.right - dx, r.top + dy},
+                            {r.left + dx, r.bottom - dy},
+                            {r.right - dx, r.bottom - dy}};
+    return std::ranges::any_of(points, [&](POINT p) { return WindowFromPoint(p) == w.surface->Hwnd(); });
+}
+
 void DesktopWidgets::Paint(Widget& w, Canvas& c)
 {
     RECT rect = w.surface->Rect();
@@ -1244,6 +1261,8 @@ void DesktopWidgets::Paint(Widget& w, Canvas& c)
     world_.city = ResolveWidgetCity(&w);
     world_.weather = w.content.location ? w.forecast : sharedWeather_;
     std::tie(world_.disk, world_.diskFreeGb) = disks_[w.content.drive];
+    if (w.kind == WidgetKind::Network)
+        world_.seen = Seen(w);
     if (w.kind == WidgetKind::Music)
         StepBars(w, c);
     const float scrollTo = w.content.scroll;
@@ -1265,6 +1284,12 @@ void DesktopWidgets::Paint(Widget& w, Canvas& c)
             c.Arc(r, h - r, r - 6, 100.f, 170.f, grip, 3.5f);
             c.Arc(width - r, h - r, r - 6, 10.f, 80.f, grip, 3.5f);
         }
+    }
+    // Always on the desktop, so its new second comes in at half the frames and stops once the rest is under a pixel.
+    if (w.kind == WidgetKind::Network && !w.gripFade.moving) {
+        w.surface->StopFramePump();
+        if (world_.seen && c.now - network_->SampledMs() < 500)
+            SetTimer(host_, kTrendTimer, 30, nullptr);
     }
     c.Unclip();
     c.MaskRounded(bounds, kWidgetRadius);

@@ -93,7 +93,7 @@
     "segment": { "height": 32, "thumb": 28 },
     "dots": { "size": 8, "step": 16 },
     "menu": { "radius": 20, "pad": 4, "item": 32, "itemPadX": 12, "header": 24, "separator": 8, "minWidth": 200, "maxWidth": 320 },
-    "tooltip": { "height": 24, "padX": 8, "gap": 4, "tail": 4, "delay": 450 },
+    "tooltip": { "height": 24, "padX": 8, "gap": 4, "delay": 450 },
     "scrollbar": { "width": 4, "widthHot": 6, "inset": 4, "hit": 12, "fade": 450 },
     "checkbox": { "size": 20 },
     "radio": { "size": 20, "dot": 10 },

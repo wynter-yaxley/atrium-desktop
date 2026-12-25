@@ -32,7 +32,8 @@ struct NetworkSnapshot {
     double linkMbps = 0;
     double downBps = 0, upBps = 0;
     double downBytes = 0, upBytes = 0;
-    std::vector<NetworkRate> history;
+    std::vector<NetworkRate> history; // the minute, and the second before it while a new one comes in
+    double sampledMs = 0;             // when the newest was read (ClockMs)
 };
 
 class NetworkMonitor {
@@ -58,7 +59,8 @@ public:
     double DownBytes() const { return downBytes_; } // since the widget first read the link
     double UpBytes() const { return upBytes_; }
     const std::vector<NetworkRate>& History() const { return history_; }
-    NetworkSnapshot Snapshot() const { return {linked_, name_, linkMbps_, down_, up_, downBytes_, upBytes_, history_}; }
+    double SampledMs() const { return sampledMs_; } // when the newest was read (ClockMs)
+    NetworkSnapshot Snapshot() const { return {linked_, name_, linkMbps_, down_, up_, downBytes_, upBytes_, history_, sampledMs_}; }
 
 private:
     struct Traffic {
@@ -72,6 +74,7 @@ private:
     double down_ = 0, up_ = 0;
     double downBytes_ = 0, upBytes_ = 0;
     std::vector<NetworkRate> history_;
+    double sampledMs_ = 0;
     uint64_t luid_ = 0;   // the interface shown, kept while it is still the one carrying traffic
     uint64_t lastMs_ = 0; // the counters' previous reading (0: none yet)
     std::unordered_map<uint64_t, Traffic> last_; // every usable interface's counters at that reading

@@ -260,10 +260,10 @@ private:
     static constexpr ULONGLONG kRenderHangMs = 3000; // a pass this late: the render thread is stuck (#364, #367's 5 s present)
     static constexpr UINT kTooltipDelayMs = UINT(design::kControlTooltipDelay), kPreviewSwapMs = 60, kFileHoverDelayMs = 600;
     static constexpr DWORD kLeaveMs = 500;
-    // The name bubble, the tooltip (CONTROLS.md): Footnote in a 24-tall capsule, its tail a 4 DIP pointer.
-    static constexpr float kTooltipFont = design::kTypeFootnote, kTooltipPadX = design::kControlTooltipPadX,
-                           kTooltipPadY = (design::kControlTooltipHeight - design::kTypeFootnoteLine) / 2, kTooltipMinH = design::kControlTooltipHeight;
-    static constexpr float kTooltipTailH = design::kControlTooltipTail, kTooltipTailHalfW = design::kSpaceM, kTooltipTailInset = design::kSpaceS;
+    // The name bubble (DESIGN.md): glass, every line centred and whole. Measured in the weight it is drawn in.
+    static constexpr float kTooltipFont = 12.5f, kTooltipPadX = 12, kTooltipPadY = 6, kTooltipMinH = 28, kTooltipRadius = 16;
+    static constexpr DWRITE_FONT_WEIGHT kTooltipWeight = DWRITE_FONT_WEIGHT_MEDIUM;
+    static constexpr float kTooltipTailH = 5, kTooltipTailHalfW = 12, kTooltipTailInset = 8;
 
     struct Snapshot {
         Settings settings;

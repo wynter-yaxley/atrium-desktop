@@ -13,7 +13,6 @@
 #include "render/capture.h"
 #include "render/glass_renderer.h"
 #include "render/shutdown_wait.h"
-#include "ui/kit.h"
 #include "ui/surface.h"
 
 #include <shellapi.h>
@@ -205,7 +204,10 @@ Bar::Bar(HINSTANCE instance, bool debugCapturable, std::wstring display)
     tooltip_->message = [](UINT m, WPARAM, LPARAM, LRESULT& result) { return m == WM_NCHITTEST ? (result = HTTRANSPARENT, true) : false; };
     tooltip_->paint = [this](Canvas& c) {
         const auto bounds = D2D1::RectF(0, 0, tooltipSize_.width, tooltipSize_.height);
-        kit::Tooltip(c, c.theme, bounds, tooltipText_, edge_ == BarEdge::Bottom ? kTooltipTailH : 0, tooltipTailX_);
+        if (c.panel)
+            c.Callout(bounds, std::min(kTooltipRadius, tooltipSize_.height / 2), tooltipTailX_, kTooltipTailHalfW, edge_ == BarEdge::Bottom ? kTooltipTailH : 0,
+                      kTooltipTailInset, c.theme.panel);
+        c.Text(tooltipText_, D2D1::RectF(kTooltipPadX, 0, bounds.right - kTooltipPadX, bounds.bottom), kTooltipFont, c.theme.text, kTooltipWeight, 1);
     };
 
     // Drag and drop needs OLE on this (STA) thread; balanced in the destructor.
