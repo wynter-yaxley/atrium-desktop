@@ -1098,4 +1098,12 @@ public sealed partial class MainWindow
         CurrentSettings.NotifyFullscreen = NotifyFullscreenSwitch.IsOn;
         Changed();
     }
+
+    private void OnNotifyHideBannersToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.HideBanners = NotifyHideBannersSwitch.IsOn;
+        MainSystem.SyncHideBanners(CurrentSettings.HideBanners);
+        Changed();
+    }
 }

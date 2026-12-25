@@ -255,6 +255,7 @@ struct ShellEnforcePolicy {
 struct TaskbarReshowGuard {
     static constexpr ULONGLONG kWindowMs = 2000;
     static constexpr ULONGLONG kBackoffMs = 5000;
+    static constexpr ULONGLONG kCoalesceMs = 40;
     static constexpr size_t kThreshold = 8;
 
     bool ShouldBackOff(ULONGLONG now) const { return backedOff_ && now < backoffUntil_; }
@@ -265,10 +266,13 @@ struct TaskbarReshowGuard {
             return false;
         if (backedOff_)
             Reset();
+        if (count_ > 0 && now >= lastRecorded_ && now - lastRecorded_ < kCoalesceMs)
+            return false;
         while (count_ > 0 && now - stamps_[head_] > kWindowMs) {
             head_ = (head_ + 1) % kThreshold;
             --count_;
         }
+        lastRecorded_ = now;
         stamps_[(head_ + count_) % kThreshold] = now;
         if (count_ < kThreshold)
             ++count_;
@@ -287,6 +291,7 @@ struct TaskbarReshowGuard {
         stamps_.fill(0);
         head_ = 0;
         count_ = 0;
+        lastRecorded_ = 0;
         backedOff_ = false;
         backoffUntil_ = 0;
     }
@@ -295,6 +300,7 @@ private:
     std::array<ULONGLONG, kThreshold> stamps_{};
     size_t head_ = 0;
     size_t count_ = 0;
+    ULONGLONG lastRecorded_ = 0;
     bool backedOff_ = false;
     ULONGLONG backoffUntil_ = 0;
 };

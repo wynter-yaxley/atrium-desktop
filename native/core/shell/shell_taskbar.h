@@ -71,6 +71,16 @@ struct ShellQuestion {
 inline std::atomic_int g_hostAside{0};
 inline std::atomic<ULONGLONG> g_hostAsideGraceUntil{0};
 
+// Last tick Atrium's tray host forwarded a Shell_NotifyIcon call to Explorer's taskbar.
+// Explorer can briefly re-show Shell_TrayWnd while processing rapid bursts of tray icon updates
+// (e.g. Task Manager registering hidden icons); OnShow still re-hides it without tripping backoff.
+inline std::atomic<ULONGLONG> g_lastTrayNotifyForwardAt{0};
+inline bool InTrayNotifyForwardGrace(ULONGLONG now, ULONGLONG graceMs = 350)
+{
+    const ULONGLONG at = g_lastTrayNotifyForwardAt.load(std::memory_order_acquire);
+    return at != 0 && now >= at && now - at < graceMs;
+}
+
 inline std::atomic<HWND> g_shellFailHwnd{nullptr};
 inline std::atomic<ULONGLONG> g_shellFailAt{0};
 

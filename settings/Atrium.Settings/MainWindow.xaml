@@ -958,6 +958,9 @@
                                                       SwitchName="Show notifications over full-screen apps"
                                                       Toggled="OnNotifyFullscreenToggled" Flat="True"
                                                       Note="Videos and browsers in full screen; never over games." />
+                                    <local:ToggleTile x:Name="NotifyHideBannersSwitch" Title="Hide system banners" SwitchName="Hide system banners"
+                                                      Toggled="OnNotifyHideBannersToggled" Flat="True"
+                                                      Note="Turns on Windows' Do Not Disturb; notifications still appear as Atrium cards. Restored when turned off or Atrium quits." />
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>

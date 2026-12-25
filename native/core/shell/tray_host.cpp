@@ -483,7 +483,11 @@ LRESULT TrayHost::OnNotifyIcon(WPARAM w, const COPYDATASTRUCT* cds)
     HWND shell = ShellTaskbar();
     BOOL sent = FALSE;
     DWORD err = 0;
+    if (shell)
+        g_lastTrayNotifyForwardAt.store(GetTickCount64(), std::memory_order_release);
     LRESULT forwardResult = Forward(WM_COPYDATA, w, reinterpret_cast<LPARAM>(cds), &sent, &err);
+    if (shell)
+        g_lastTrayNotifyForwardAt.store(GetTickCount64(), std::memory_order_release);
     if (data->message == NIM_ADD && !forwardResult && shell) {
         // The host's TaskbarCreated (not a new Explorer): Explorer has the icon already
         // and refuses a second add. It is the same icon, brought up to date.
@@ -497,7 +501,9 @@ LRESULT TrayHost::OnNotifyIcon(WPARAM w, const COPYDATASTRUCT* cds)
         if ((again32->nid.uFlags & NIF_MESSAGE) && !again32->nid.uCallbackMessage)
             again32->nid.uFlags &= ~NIF_MESSAGE;
         COPYDATASTRUCT again{cds->dwData, cds->cbData, copy.data()};
+        g_lastTrayNotifyForwardAt.store(GetTickCount64(), std::memory_order_release);
         forwardResult = Forward(WM_COPYDATA, w, reinterpret_cast<LPARAM>(&again), &sent, &err);
+        g_lastTrayNotifyForwardAt.store(GetTickCount64(), std::memory_order_release);
     }
     const bool knownIcon = !forwardResult && HasIcon(key, hasGuid, hwnd, nid.uID);
     const bool validWindow = hwnd && IsWindow(hwnd) && PidOf(hwnd) != 0 && PidOf(hwnd) != ShellPid();

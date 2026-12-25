@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "shell/displays.h"
 #include "shell/rustdesk_session.h"
+#include "shell/shell_taskbar.h"
 #include "shell/uu_session.h"
 #include "shell/system_chrome.h"
 #include "shell/task_model.h"
@@ -777,6 +778,45 @@ TEST(DisplaySettingsTest, TaskbarReshowGuard)
     for (ULONGLONG i = 0; i < 7; ++i)
         EXPECT_FALSE(guard.Record(9000 + i * 350)) << "spread-out re-shows stay below threshold";
     EXPECT_TRUE(!guard.Record(12000) && !guard.ShouldBackOff(12000)) << "evicting events older than 2000ms avoids false trip";
+
+    // Single layout-pass micro-bursts (< 40ms) coalesce into one recorded show.
+    TaskbarReshowGuard burst;
+    EXPECT_FALSE(burst.Record(10000));
+    for (ULONGLONG dt = 0; dt < TaskbarReshowGuard::kCoalesceMs; dt += 5)
+        EXPECT_FALSE(burst.Record(10000 + dt)) << "events within 40ms of the last recorded show coalesce";
+    EXPECT_FALSE(burst.ShouldBackOff(10039));
+    for (ULONGLONG i = 1; i < 7; ++i)
+        EXPECT_FALSE(burst.Record(10000 + i * TaskbarReshowGuard::kCoalesceMs)) << "events 40ms apart count as distinct shows";
+    EXPECT_TRUE(burst.Record(10000 + 7 * TaskbarReshowGuard::kCoalesceMs)) << "eighth distinct show at 40ms spacing trips backoff";
+    EXPECT_TRUE(burst.ShouldBackOff(10000 + 7 * TaskbarReshowGuard::kCoalesceMs));
+    burst.Reset();
+    EXPECT_FALSE(burst.Record(10280)) << "Reset clears lastRecorded_ so an immediate show starts a fresh count";
+    EXPECT_FALSE(burst.ShouldBackOff(10280));
+
+    // Sustained rapid re-shows (e.g. every 25ms) still trip backoff because coalesced events do not slide lastRecorded_.
+    TaskbarReshowGuard sustained;
+    bool tripped = false;
+    for (ULONGLONG i = 0; i < 20; ++i)
+        tripped = tripped || sustained.Record(20000 + i * 25);
+    EXPECT_TRUE(tripped && sustained.ShouldBackOff(20475)) << "genuine sustained re-show loop still trips backoff";
+}
+
+TEST(DisplaySettingsTest, TrayNotifyForwardGrace)
+{
+    const ULONGLONG saved = g_lastTrayNotifyForwardAt.exchange(0, std::memory_order_acq_rel);
+    EXPECT_FALSE(InTrayNotifyForwardGrace(0)) << "zero forward timestamp is never in grace";
+    EXPECT_FALSE(InTrayNotifyForwardGrace(1000)) << "fresh state before any forward is not in grace";
+
+    g_lastTrayNotifyForwardAt.store(5000, std::memory_order_release);
+    EXPECT_FALSE(InTrayNotifyForwardGrace(4999)) << "timestamp before forward is not in grace";
+    EXPECT_TRUE(InTrayNotifyForwardGrace(5000)) << "exact forward timestamp is in grace";
+    EXPECT_TRUE(InTrayNotifyForwardGrace(5349)) << "within default 350ms window is in grace";
+    EXPECT_FALSE(InTrayNotifyForwardGrace(5350)) << "default 350ms grace expires at +350ms";
+    EXPECT_TRUE(InTrayNotifyForwardGrace(5350, 500)) << "custom grace window is honored";
+    EXPECT_FALSE(InTrayNotifyForwardGrace(5500, 500)) << "custom grace window expires at boundary";
+    EXPECT_FALSE(InTrayNotifyForwardGrace(5000, 0)) << "zero grace window is never active";
+
+    g_lastTrayNotifyForwardAt.store(saved, std::memory_order_release);
 }
 
 TEST(DisplaySettingsTest, NotificationLayout)

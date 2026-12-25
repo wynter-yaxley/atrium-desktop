@@ -137,6 +137,15 @@ public sealed partial class SystemPage : UserControl
             : Loc.T("Detects UU Remote only. To detect RustDesk too, enable Host tray icons and show the RustDesk tray icon.");
     }
 
+    internal void SyncHideBanners(bool hide)
+    {
+        if (HideBannersSwitch.IsOn == hide) return;
+        bool was = _populating;
+        _populating = true;
+        HideBannersSwitch.IsOn = hide;
+        _populating = was;
+    }
+
     private void OnRemoteModeChanged(object sender, RoutedEventArgs e)
     {
         Apply(s =>

@@ -246,7 +246,17 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private void BindPages()
     {
-        MainSystem.Bind(() => CurrentSettings, () => _loading, Changed);
+        MainSystem.Bind(() => CurrentSettings, () => _loading, () =>
+        {
+            if (NotifyHideBannersSwitch.IsOn != CurrentSettings.HideBanners)
+            {
+                bool was = _loading;
+                _loading = true;
+                NotifyHideBannersSwitch.IsOn = CurrentSettings.HideBanners;
+                _loading = was;
+            }
+            Changed();
+        });
         SideStart.Bind(() => CurrentSettings, () => _loading, Changed);
         SideStage.Bind(() => CurrentSettings, () => _loading, refreshPreview =>
         {
@@ -456,6 +466,7 @@ public sealed partial class MainWindow : Window, IDisposable
         NotifyShowIconSwitch.IsOn = CurrentSettings.NotifyShowIcon;
         HideBodySwitch.IsOn = CurrentSettings.NotifyHideBody;
         NotifyFullscreenSwitch.IsOn = CurrentSettings.NotifyFullscreen;
+        NotifyHideBannersSwitch.IsOn = CurrentSettings.HideBanners;
         ImeStatusSwitch.IsOn = CurrentSettings.ImeStatus;
         ImeBubbleSwitch.IsOn = CurrentSettings.ImeBubble;
         ImeBubbleSwitch.IsEnabled = CurrentSettings.ImeStatus;
@@ -867,6 +878,7 @@ public sealed partial class MainWindow : Window, IDisposable
             CurrentSettings.NotifyShowIcon = d.NotifyShowIcon;
             CurrentSettings.NotifyHideBody = d.NotifyHideBody;
             CurrentSettings.NotifyFullscreen = d.NotifyFullscreen;
+            CurrentSettings.HideBanners = d.HideBanners;
             CurrentSettings.NotifyPlacement = d.NotifyPlacement;
             CurrentSettings.Moonrise = d.Moonrise;
             CurrentSettings.MoonriseGameHide = d.MoonriseGameHide;

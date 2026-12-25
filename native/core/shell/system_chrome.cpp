@@ -887,8 +887,11 @@ void CALLBACK SystemChrome::OnShow(HWINEVENTHOOK, DWORD event, HWND w, LONG obj,
             return;
         // Explorer resets the secondary taskbar's region on each animation frame.
         // Counting those moves as separate shows leaves it visible for the backoff (#473).
-        if (event == EVENT_OBJECT_SHOW && g_chrome->reshowGuard_.Record(now)) {
-            Log(L"chrome: taskbar re-shown repeatedly (possible taskbar mod conflict); backing off");
+        // Forwarding a Shell_NotifyIcon burst (e.g. Task Manager registering hidden icons)
+        // can also briefly re-show Shell_TrayWnd; re-hide it without tripping backoff.
+        if (event == EVENT_OBJECT_SHOW && !InTrayNotifyForwardGrace(now) && g_chrome->reshowGuard_.Record(now)) {
+            Log(L"chrome: taskbar re-shown %zu times in %llu ms; backing off %llu ms", TaskbarReshowGuard::kThreshold, TaskbarReshowGuard::kWindowMs,
+                TaskbarReshowGuard::kBackoffMs);
             return;
         }
     }
