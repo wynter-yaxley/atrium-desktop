@@ -140,6 +140,7 @@ private:
     void Restart(double now);
     void StartSink(double now);
     void StepSink(double now, float dt, BuoyFrame& f);
+    void StepRise(double now, float dt, float half, float waveSlope, BuoyFrame& f);
     void EnterLowFloat(double now);
     float Half() const { return tuning_.iconSize * 0.5f; }
     float Equilibrium() const { return Half() - tuning_.draft; }

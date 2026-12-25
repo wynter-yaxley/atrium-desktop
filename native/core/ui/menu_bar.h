@@ -79,6 +79,9 @@ constexpr MenuBarStyle ParseMenuBarStyle(std::wstring_view name)
 // Windows' "Show animations in Windows" setting.
 bool MenuBarAnimationsEnabled();
 
+// Windows' taskbar and Start in light mode (Settings > Personalization > Colors).
+bool MenuBarSystemUsesLight();
+
 // #370-4: MenuBar IME item visibility is governed by menuBar && "ime" in menuBarItems,
 // independent of the Dock's imeStatus switch.
 inline bool MenuBarShowsIme(bool menuBarOn, const std::vector<std::wstring>& items) { return menuBarOn && std::ranges::find(items, L"ime") != items.end(); }

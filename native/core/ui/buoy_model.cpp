@@ -161,6 +161,46 @@ void BuoyModel::StepSink(double now, float dt, BuoyFrame& f)
     }
 }
 
+void BuoyModel::StepRise(double now, float dt, float half, float waveSlope, BuoyFrame& f)
+{
+    const double duration = std::max(1.0, tuning_.riseMs);
+    const float u = float(std::clamp((now - riseStart_) / duration, 0.0, 1.0));
+    // Starts at rest, accelerates, then approaches the surface with a
+    // terminal speed set by damping. The derivative is still positive at
+    // the end, giving the interface stage its upward momentum.
+    const float e = std::exp(-4.0f * u);
+    const float s = 1.0f - e * (1.0f + 4.0f * u);
+    const float previous = perp_;
+    perp_ = startPerp_ + (-half - startPerp_) * s;
+    if (dt > 0.0001f)
+        vel_ = (perp_ - previous) / dt;
+    // Physical rotation: the random starting pose is only the initial
+    // condition. Righting torque, water drag and a deterministic flow torque
+    // are integrated with the same dt as the vertical motion.
+    const float submerged = std::clamp((half - perp_) / std::max(1.0f, 2.0f * half), 0.0f, 1.0f);
+    const float tiltMax = std::max(0.0f, tuning_.riseMaxTiltDeg) * kPi / 180.0f;
+    const float waveTilt = std::clamp(waveSlope * tuning_.riseWaveTiltGain, -tiltMax, tiltMax);
+    const float flow = tuning_.riseFlowTorque * submerged * (1.0f - 0.7f * u) * std::sin(float(now / 1000.0) * tuning_.riseFlowFrequency + randomAngle_ * 3.1f);
+    const float torque = -tuning_.riseRightingStiffness * (angle_ - waveTilt) * submerged + flow;
+    const float inertia = std::max(0.05f, tuning_.riseInertia);
+    const float surfaceSettle = std::clamp((u - 0.55f) / 0.45f, 0.0f, 1.0f);
+    const float angularDamping = tuning_.riseAngularDamping + tuning_.riseSurfaceDamping * surfaceSettle * surfaceSettle;
+    angularVel_ += (torque - angularDamping * angularVel_) * dt / inertia;
+    const float maxSpin = std::max(0.05f, tuning_.riseMaxAngularSpeed);
+    angularVel_ = std::clamp(angularVel_, -maxSpin, maxSpin);
+    angle_ = std::clamp(angle_ + angularVel_ * dt, -tiltMax, tiltMax);
+    if (u >= 1.0f) {
+        perp_ = -half;
+        vel_ = (half + startPerp_) / float(duration / 1000.0) * (16.0f * std::exp(-4.0f));
+        phase_ = BuoyPhase::Interface;
+        interfaceStart_ = now;
+        contactAt_ = now;
+        splash_ = true;
+        splashStrength_ = tuning_.initialSplashStrength;
+    }
+    f.phase = phase_;
+}
+
 BuoyFrame BuoyModel::Step(double now, float waveHeight, float waveSlope)
 {
     BuoyFrame f;
@@ -173,45 +213,10 @@ BuoyFrame BuoyModel::Step(double now, float waveHeight, float waveSlope)
     f.half = half;
     f.splash = false;
 
-    if (phase_ == BuoyPhase::Rise) {
-        const double duration = std::max(1.0, tuning_.riseMs);
-        const float u = float(std::clamp((now - riseStart_) / duration, 0.0, 1.0));
-        // Starts at rest, accelerates, then approaches the surface with a
-        // terminal speed set by damping. The derivative is still positive at
-        // the end, giving the interface stage its upward momentum.
-        const float e = std::exp(-4.0f * u);
-        const float s = 1.0f - e * (1.0f + 4.0f * u);
-        const float previous = perp_;
-        perp_ = startPerp_ + (-half - startPerp_) * s;
-        if (dt > 0.0001f)
-            vel_ = (perp_ - previous) / dt;
-        // Physical rotation: the random starting pose is only the initial
-        // condition. Righting torque, water drag and a deterministic flow torque
-        // are integrated with the same dt as the vertical motion.
-        const float submerged = std::clamp((half - perp_) / std::max(1.0f, 2.0f * half), 0.0f, 1.0f);
-        const float tiltMax = std::max(0.0f, tuning_.riseMaxTiltDeg) * kPi / 180.0f;
-        const float waveTilt = std::clamp(waveSlope * tuning_.riseWaveTiltGain, -tiltMax, tiltMax);
-        const float flow =
-            tuning_.riseFlowTorque * submerged * (1.0f - 0.7f * u) * std::sin(float(now / 1000.0) * tuning_.riseFlowFrequency + randomAngle_ * 3.1f);
-        const float torque = -tuning_.riseRightingStiffness * (angle_ - waveTilt) * submerged + flow;
-        const float inertia = std::max(0.05f, tuning_.riseInertia);
-        const float surfaceSettle = std::clamp((u - 0.55f) / 0.45f, 0.0f, 1.0f);
-        const float angularDamping = tuning_.riseAngularDamping + tuning_.riseSurfaceDamping * surfaceSettle * surfaceSettle;
-        angularVel_ += (torque - angularDamping * angularVel_) * dt / inertia;
-        const float maxSpin = std::max(0.05f, tuning_.riseMaxAngularSpeed);
-        angularVel_ = std::clamp(angularVel_, -maxSpin, maxSpin);
-        angle_ = std::clamp(angle_ + angularVel_ * dt, -tiltMax, tiltMax);
-        if (u >= 1.0f) {
-            perp_ = -half;
-            vel_ = (half + startPerp_) / float(duration / 1000.0) * (16.0f * std::exp(-4.0f));
-            phase_ = BuoyPhase::Interface;
-            interfaceStart_ = now;
-            contactAt_ = now;
-            splash_ = true;
-            splashStrength_ = tuning_.initialSplashStrength;
-        }
-        f.phase = phase_;
-    } else if (phase_ == BuoyPhase::Interface || phase_ == BuoyPhase::Oscillate) {
+    switch (phase_) {
+    case BuoyPhase::Rise: StepRise(now, dt, half, waveSlope, f); break;
+    case BuoyPhase::Interface:
+    case BuoyPhase::Oscillate: {
         const float target = eq + tuning_.waveCoupling * waveHeight;
         vel_ = Spring(perp_, vel_, target, tuning_.interfacePeriod, tuning_.interfaceDamping, dt);
         perp_ += vel_ * dt;
@@ -233,7 +238,9 @@ BuoyFrame BuoyModel::Step(double now, float waveHeight, float waveSlope)
             EnterStable(now);
         }
         f.phase = phase_;
-    } else if (phase_ == BuoyPhase::Stable) {
+        break;
+    }
+    case BuoyPhase::Stable: {
         // The stable buoy rides the same sampled wave height with the same
         // phase: no independent spring lag, so its waterline cannot drift away
         // from the neighbouring surface.
@@ -250,7 +257,9 @@ BuoyFrame BuoyModel::Step(double now, float waveHeight, float waveSlope)
                 StartSink(now);
         }
         f.phase = phase_;
-    } else if (phase_ == BuoyPhase::LowFloat) {
+        break;
+    }
+    case BuoyPhase::LowFloat: {
         // The low float is a persistent, clickable rest state. Its centre sits
         // lower by the configured submerged fraction, the icon and sea are
         // faded by their configured opacities, and it never times out.
@@ -261,19 +270,19 @@ BuoyFrame BuoyModel::Step(double now, float waveHeight, float waveSlope)
         IntegrateRighting(now, waveSlope, dt);
         f.opacity = std::clamp(tuning_.lowFloatIconOpacity, 0.0f, 1.0f);
         f.phase = phase_;
-    } else if (phase_ == BuoyPhase::Disappear) {
+        break;
+    }
+    case BuoyPhase::Disappear:
         StepSink(now, dt, f);
         if (phase_ == BuoyPhase::Done)
             return f;
-    } else {
-        return f;
+        break;
+    default: return f;
     }
 
     f.active = phase_ != BuoyPhase::Done;
     f.phase = phase_;
     f.perp = perp_;
-    f.scale = f.scale;
-    f.opacity = f.opacity;
     f.angle = angle_;
     f.clickable = phase_ == BuoyPhase::Stable || phase_ == BuoyPhase::LowFloat;
     f.contact = true; // submerged contact is active from the start

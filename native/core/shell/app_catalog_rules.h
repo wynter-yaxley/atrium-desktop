@@ -304,14 +304,14 @@ inline void DeduplicateCatalogApps(std::vector<CatalogApp>& apps)
     apps = std::move(out);
 }
 
-inline bool MergeStartMenuShortcuts(std::vector<CatalogApp>& apps, const std::vector<CatalogApp>& shortcuts,
-                                    const std::function<bool(const CatalogApp&)>& isLaunchable)
-{
+struct StartMenuShortcutIndex {
     std::set<std::wstring> seenAumids;
     std::set<std::pair<std::wstring, std::wstring>> seenTargetArgs;
     std::set<std::wstring> seenIds;
     std::set<std::wstring> seenNames;
-    for (const CatalogApp& app : apps) {
+
+    void SeedExisting(const CatalogApp& app)
+    {
         if (!app.id.empty())
             seenIds.insert(NormalizeCatalogPath(app.id));
         if (!app.aumid.empty())
@@ -328,27 +328,25 @@ inline bool MergeStartMenuShortcuts(std::vector<CatalogApp>& apps, const std::ve
             seenNames.insert(FoldCatalogText(app.name));
     }
 
-    bool added = false;
-    for (const CatalogApp& s : shortcuts) {
-        if (s.name.empty() || s.id.empty() || !isLaunchable(s))
-            continue;
+    bool TryClaimShortcut(const CatalogApp& s)
+    {
         const std::wstring normId = NormalizeCatalogPath(s.id);
         if (seenIds.contains(normId))
-            continue;
+            return false;
         const std::wstring foldedAumid = FoldCatalogText(s.aumid);
         if (!foldedAumid.empty() && seenAumids.contains(foldedAumid))
-            continue;
+            return false;
         const bool hasFsTarget = !s.target.empty() && IsCatalogFilesystemPath(s.target);
         const std::wstring targetAumid = (!s.target.empty() && !hasFsTarget) ? FoldCatalogText(s.target) : std::wstring{};
         if (!targetAumid.empty() && seenAumids.contains(targetAumid))
-            continue;
+            return false;
         if (hasFsTarget) {
             const std::pair key{NormalizeCatalogPath(s.target), NormalizeCatalogArgs(s.args)};
             if (seenTargetArgs.contains(key))
-                continue;
+                return false;
             seenTargetArgs.insert(key);
         } else if (foldedAumid.empty() && targetAumid.empty() && seenNames.contains(FoldCatalogText(s.name))) {
-            continue;
+            return false;
         }
         seenIds.insert(normId);
         if (!foldedAumid.empty())
@@ -356,6 +354,21 @@ inline bool MergeStartMenuShortcuts(std::vector<CatalogApp>& apps, const std::ve
         if (!targetAumid.empty())
             seenAumids.insert(targetAumid);
         seenNames.insert(FoldCatalogText(s.name));
+        return true;
+    }
+};
+
+inline bool MergeStartMenuShortcuts(std::vector<CatalogApp>& apps, const std::vector<CatalogApp>& shortcuts,
+                                    const std::function<bool(const CatalogApp&)>& isLaunchable)
+{
+    StartMenuShortcutIndex index;
+    for (const CatalogApp& app : apps)
+        index.SeedExisting(app);
+
+    bool added = false;
+    for (const CatalogApp& s : shortcuts) {
+        if (s.name.empty() || s.id.empty() || !isLaunchable(s) || !index.TryClaimShortcut(s))
+            continue;
         apps.push_back(s);
         added = true;
     }

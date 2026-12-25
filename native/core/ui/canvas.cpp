@@ -79,6 +79,16 @@ std::optional<float> WordGap(IDWriteTextLayout* layout, float left, float right,
     return best;
 }
 
+D2D1_POINT_2F RotateCornerPoint(int corner, D2D1_POINT_2F pt)
+{
+    switch (corner) {
+    case 0: return pt;
+    case 1: return D2D1::Point2F(-pt.y, pt.x);
+    case 2: return D2D1::Point2F(-pt.x, -pt.y);
+    default: return D2D1::Point2F(pt.y, -pt.x);
+    }
+}
+
 } // namespace
 
 D2D1_RECT_F Canvas::Px(D2D1_RECT_F r) const { return D2D1::RectF(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale); }
@@ -181,10 +191,8 @@ void Canvas::StrokeDashed(D2D1_RECT_F r, float radius, D2D1_COLOR_F c, float wid
     constexpr int kSteps = 16;
     for (int corner = 0; corner < 4; ++corner) {
         for (int i = 0; i <= kSteps; ++i) {
-            const auto pt = ContinuousCornerPoint(double(i) * (std::numbers::pi * 0.5) / kSteps, profile.a);
-            const float rx = corner == 0 ? pt.x : corner == 1 ? -pt.y : corner == 2 ? -pt.x : pt.y;
-            const float ry = corner == 0 ? pt.y : corner == 1 ? pt.x : corner == 2 ? -pt.y : -pt.x;
-            const D2D1_POINT_2F v = D2D1::Point2F(centres[corner].x + reach * rx, centres[corner].y + reach * ry);
+            const auto rotated = RotateCornerPoint(corner, ContinuousCornerPoint(double(i) * (std::numbers::pi * 0.5) / kSteps, profile.a));
+            const D2D1_POINT_2F v = D2D1::Point2F(centres[corner].x + reach * rotated.x, centres[corner].y + reach * rotated.y);
             if (corner == 0 && i == 0)
                 sink->BeginFigure(v, D2D1_FIGURE_BEGIN_HOLLOW);
             else

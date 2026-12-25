@@ -322,6 +322,45 @@ std::wstring MonitorHardwareId(std::wstring_view interfacePath)
     return {};
 }
 
+namespace {
+
+bool AreEdidsCompatible(const std::vector<BYTE>& a, const std::vector<BYTE>& b) { return a.empty() || b.empty() || a == b; }
+
+template<class Key, class KeyFn> std::map<Key, std::vector<std::wstring>> BucketDisplayIds(const std::vector<std::wstring>& ids,
+                                                                                           const std::unordered_set<std::wstring>* excluded, const KeyFn& keyOf)
+{
+    std::map<Key, std::vector<std::wstring>> buckets;
+    for (const std::wstring& id : ids) {
+        if (excluded && excluded->contains(id))
+            continue;
+        if (decltype(auto) key = keyOf(id); !key.empty())
+            buckets[std::forward<decltype(key)>(key)].push_back(id);
+    }
+    return buckets;
+}
+
+template<class Key, class CompatibilityFn>
+void CollectUniqueDisplayRebinds(const std::map<Key, std::vector<std::wstring>>& savedByKey, const std::map<Key, std::vector<std::wstring>>& onlineByKey,
+                                 std::unordered_set<std::wstring>& occupiedOnline, std::unordered_set<std::wstring>* matchedOffline,
+                                 std::vector<std::pair<std::wstring, std::wstring>>& rebinds, const CompatibilityFn& isCompatible)
+{
+    for (const auto& [key, sources] : savedByKey) {
+        const auto target = onlineByKey.find(key);
+        if (sources.size() != 1 || target == onlineByKey.end() || target->second.size() != 1)
+            continue;
+        const std::wstring& src = sources.front();
+        const std::wstring& dst = target->second.front();
+        if (occupiedOnline.contains(dst) || !isCompatible(src, dst))
+            continue;
+        rebinds.emplace_back(src, dst);
+        if (matchedOffline)
+            matchedOffline->insert(src);
+        occupiedOnline.insert(dst);
+    }
+}
+
+} // namespace
+
 std::vector<std::pair<std::wstring, std::wstring>> PlanDisplayIdRebinds(const std::vector<std::wstring>& savedIds, const std::vector<std::wstring>& onlineIds,
                                                                         const std::function<std::vector<BYTE>(const std::wstring&)>& identity)
 {
@@ -357,61 +396,21 @@ std::vector<std::pair<std::wstring, std::wstring>> PlanDisplayIdRebinds(const st
             it->second = identity(id);
         return it->second;
     };
-    for (const std::wstring& id : offline)
-        lookupIdentity(id);
-    for (const std::wstring& id : uniqueOnline)
-        lookupIdentity(id);
 
     std::vector<std::pair<std::wstring, std::wstring>> rebinds;
     std::unordered_set<std::wstring> matchedOffline;
 
     // Tier 1: exact non-empty EDID identity (with serial), counting all online displays for ambiguity.
-    std::map<std::vector<BYTE>, std::vector<std::wstring>> savedByEdid, onlineByEdid;
-    for (const std::wstring& id : offline)
-        if (const auto& edid = lookupIdentity(id); !edid.empty())
-            savedByEdid[edid].push_back(id);
-    for (const std::wstring& id : uniqueOnline)
-        if (const auto& edid = lookupIdentity(id); !edid.empty())
-            onlineByEdid[edid].push_back(id);
-    for (const auto& [key, sources] : savedByEdid) {
-        const auto target = onlineByEdid.find(key);
-        if (sources.size() != 1 || target == onlineByEdid.end() || target->second.size() != 1)
-            continue;
-        const std::wstring& src = sources.front();
-        const std::wstring& dst = target->second.front();
-        if (occupiedOnline.contains(dst))
-            continue;
-        rebinds.emplace_back(src, dst);
-        matchedOffline.insert(src);
-        occupiedOnline.insert(dst);
-    }
+    const auto savedByEdid = BucketDisplayIds<std::vector<BYTE>>(offline, nullptr, lookupIdentity);
+    const auto onlineByEdid = BucketDisplayIds<std::vector<BYTE>>(uniqueOnline, nullptr, lookupIdentity);
+    CollectUniqueDisplayRebinds(savedByEdid, onlineByEdid, occupiedOnline, &matchedOffline, rebinds,
+                                [](const std::wstring&, const std::wstring&) { return true; });
 
     // Tier 2: 1-to-1 MonitorHardwareId fallback for zero-serial eDP / purged / MUX-switched paths.
-    std::map<std::wstring, std::vector<std::wstring>> savedByHwid, onlineByHwid;
-    for (const std::wstring& id : offline) {
-        if (matchedOffline.contains(id))
-            continue;
-        if (std::wstring hwid = MonitorHardwareId(id); !hwid.empty())
-            savedByHwid[std::move(hwid)].push_back(id);
-    }
-    for (const std::wstring& id : uniqueOnline)
-        if (std::wstring hwid = MonitorHardwareId(id); !hwid.empty())
-            onlineByHwid[std::move(hwid)].push_back(id);
-    for (const auto& [hwid, sources] : savedByHwid) {
-        const auto target = onlineByHwid.find(hwid);
-        if (sources.size() != 1 || target == onlineByHwid.end() || target->second.size() != 1)
-            continue;
-        const std::wstring& src = sources.front();
-        const std::wstring& dst = target->second.front();
-        if (occupiedOnline.contains(dst))
-            continue;
-        const auto& idSrc = lookupIdentity(src);
-        const auto& idDst = lookupIdentity(dst);
-        if (!idSrc.empty() && !idDst.empty() && idSrc != idDst)
-            continue;
-        rebinds.emplace_back(src, dst);
-        occupiedOnline.insert(dst);
-    }
+    const auto savedByHwid = BucketDisplayIds<std::wstring>(offline, &matchedOffline, MonitorHardwareId);
+    const auto onlineByHwid = BucketDisplayIds<std::wstring>(uniqueOnline, nullptr, MonitorHardwareId);
+    CollectUniqueDisplayRebinds(savedByHwid, onlineByHwid, occupiedOnline, nullptr, rebinds,
+                                [&](const std::wstring& src, const std::wstring& dst) { return AreEdidsCompatible(lookupIdentity(src), lookupIdentity(dst)); });
 
     return rebinds;
 }

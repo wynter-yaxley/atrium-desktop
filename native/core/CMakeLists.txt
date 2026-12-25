@@ -159,6 +159,7 @@ add_library(atrium_core_lib STATIC
     ui/glass_menu.cpp
     ui/kit.cpp
     ui/menu_bar.cpp
+    ui/menu_bar_input.cpp
     ui/menu_bar_paint.cpp
     ui/ime_bubble.cpp
     ui/ime_bubble_model.cpp
