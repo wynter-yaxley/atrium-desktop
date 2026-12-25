@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cwctype>
+#include <utility>
 
 namespace atrium {
 
@@ -96,15 +97,11 @@ std::optional<TrayIcon> TrayIconOf(const TrayModel* tray, const Notice& n, bool 
     return firstMatch;
 }
 
-bool SameAppItem(const TaskItem& t, const PinnedApp& pin, const std::wstring& key, Messenger m, const TaskModel* tasks)
+bool SameAppItem(const TaskItem& t, const PinnedApp& pin, std::wstring_view key, Messenger m, const TaskModel* tasks)
 {
-    if (!key.empty() && (t.key == key || (!pin.aumid.empty() && FoldCase(pin.aumid) == key) || (!pin.path.empty() && FoldCase(pin.path) == key) ||
-                         (tasks && t.key.find(L"_crx_") == std::wstring::npos && NoticeMatchesExecutable(key, tasks->FileLocation(t.key)))))
-        return true;
-    const std::wstring aumid = FoldCase(!pin.aumid.empty() ? pin.aumid : t.key);
-    return m != Messenger::None && (MessengerOfProgram(pin.path) == m || MessengerOfProgram(t.key) == m || MessengerOfNotice(L"windows", t.name, aumid) == m ||
-                                    (m == Messenger::QQ && (aumid.find(L"tencentqq") != std::wstring::npos || aumid.find(L".qq") != std::wstring::npos ||
-                                                            aumid.find(L"qqdesktop") != std::wstring::npos || aumid.find(L"qqnt") != std::wstring::npos)));
+    const auto fileLocation = tasks ? std::function<std::wstring(const std::wstring&)>{[tasks](const std::wstring& k) { return tasks->FileLocation(k); }} :
+                                      std::function<std::wstring(const std::wstring&)>{};
+    return MatchNoticeTaskItem(t, pin, key, m, fileLocation) != NoticeTaskMatch::None;
 }
 
 bool LaunchNoticeUri(const std::wstring& uri)
@@ -212,6 +209,56 @@ NoticeAppRoute ChooseNoticeAppRoute(const NoticeAppRouteInput& in, std::wstring_
     if (in.hasTrayIcon && (in.trayFlashing || !in.hasAppWindow))
         return NoticeAppRoute::ClickTrayIcon;
     return in.hasAppWindow ? NoticeAppRoute::ShowAppWindow : (in.isPackagedAumid ? NoticeAppRoute::ActivateAumid : NoticeAppRoute::ShellOpen);
+}
+
+NoticeTaskMatch MatchNoticeTaskItem(const TaskItem& item, const PinnedApp& pin, std::wstring_view foldedAumid, Messenger messenger,
+                                    const std::function<std::wstring(const std::wstring&)>& fileLocation)
+{
+    if (!foldedAumid.empty() &&
+        (item.key == foldedAumid || (!pin.aumid.empty() && FoldCase(pin.aumid) == foldedAumid) || (!pin.path.empty() && FoldCase(pin.path) == foldedAumid) ||
+         (fileLocation && item.key.find(L"_crx_") == std::wstring::npos && NoticeMatchesExecutable(foldedAumid, fileLocation(item.key)))))
+        return NoticeTaskMatch::Exact;
+    if (messenger == Messenger::None)
+        return NoticeTaskMatch::None;
+    const std::wstring aumid = FoldCase(!pin.aumid.empty() ? pin.aumid : item.key);
+    if (MessengerOfProgram(pin.path) == messenger || MessengerOfProgram(item.key) == messenger ||
+        MessengerOfNotice(L"windows", item.name, aumid) == messenger || (messenger == Messenger::QQ && IsQqAumidOrKey(aumid)))
+        return NoticeTaskMatch::Messenger;
+    return NoticeTaskMatch::None;
+}
+
+const TaskItem* FindNoticeTaskItem(const std::vector<TaskItem>& snapshot, const std::function<PinnedApp(const std::wstring&)>& pinFor,
+                                   const std::function<std::wstring(const std::wstring&)>& fileLocation, std::wstring_view foldedAumid,
+                                   std::wstring_view foldedApp, Messenger messenger)
+{
+    const TaskItem* best = nullptr;
+    std::pair<bool, bool> bestRank{false, false};
+    for (const TaskItem& t : snapshot) {
+        const PinnedApp pin = pinFor ? pinFor(t.key) : PinnedApp{};
+        const NoticeTaskMatch match = MatchNoticeTaskItem(t, pin, foldedAumid, messenger, fileLocation);
+        if (match == NoticeTaskMatch::None)
+            continue;
+        const bool hasWindow = !t.windows.empty();
+        const bool isExact = match == NoticeTaskMatch::Exact;
+        if (hasWindow && isExact)
+            return &t;
+        const std::pair<bool, bool> rank{hasWindow, isExact};
+        if (!best || rank > bestRank) {
+            best = &t;
+            bestRank = rank;
+        }
+    }
+    if (best || foldedApp.empty())
+        return best;
+    for (const TaskItem& t : snapshot) {
+        if (FoldCase(t.name) == foldedApp) {
+            if (!t.windows.empty())
+                return &t;
+            if (!best)
+                best = &t;
+        }
+    }
+    return best;
 }
 
 std::pair<std::wstring, HWND> FindAppTarget(const TaskModel* tasks, const std::wstring& key, Messenger messenger, const std::wstring& title, DWORD pid = 0,
@@ -373,34 +420,13 @@ IconImage ResolveAumidNoticeIcon(const std::wstring& aumid, int iconPx, IconPack
     return {};
 }
 
-const TaskItem* FindNoticeTaskItem(const std::vector<TaskItem>& snapshot, TaskModel& tasks, const std::wstring& foldedAumid, const std::wstring& foldedApp,
-                                   Messenger messenger)
-{
-    const TaskItem* best = nullptr;
-    for (const TaskItem& t : snapshot) {
-        if (SameAppItem(t, tasks.PinFor(t.key), foldedAumid, messenger, &tasks)) {
-            best = &t;
-            if (!t.windows.empty())
-                return best;
-        }
-    }
-    if (best || foldedApp.empty())
-        return best;
-    for (const TaskItem& t : snapshot) {
-        if (FoldCase(t.name) == foldedApp) {
-            best = &t;
-            if (!t.windows.empty())
-                return best;
-        }
-    }
-    return best;
-}
-
 IconImage ResolveTaskNoticeIcon(TaskModel& tasks, const std::wstring& foldedAumid, const std::wstring& foldedApp, Messenger messenger, int iconPx,
                                 IconPack* pack)
 {
     const auto snapshot = tasks.Snapshot(true);
-    const TaskItem* matched = FindNoticeTaskItem(snapshot, tasks, foldedAumid, foldedApp, messenger);
+    const TaskItem* matched = FindNoticeTaskItem(
+        snapshot, [&](const std::wstring& key) { return tasks.PinFor(key); }, [&](const std::wstring& key) { return tasks.FileLocation(key); }, foldedAumid,
+        foldedApp, messenger);
     if (!matched)
         return {};
     if (IconImage icon = tasks.Icon(matched->key, iconPx); !icon.Empty())

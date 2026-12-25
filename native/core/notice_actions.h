@@ -2,19 +2,23 @@
 #pragma once
 
 #include "notice.h"
+#include "pinned_app.h"
 #include "shell/messengers.h"
 #include "win32_path.h"
 
 #include <windows.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace atrium {
 
 class IconPack;
 class Notifications;
+struct TaskItem;
 class TaskModel;
 class TrayModel;
 struct TrayIcon;
@@ -41,6 +45,14 @@ struct NoticeAppRouteInput {
 bool IsSystemNotice(std::wstring_view source, std::wstring_view appId);
 bool NoticeMatchesExecutable(std::wstring_view foldedAppId, const std::wstring& exe);
 NoticeAppRoute ChooseNoticeAppRoute(const NoticeAppRouteInput& in, std::wstring_view foldedAppId = {});
+
+enum class NoticeTaskMatch { None, Messenger, Exact };
+
+NoticeTaskMatch MatchNoticeTaskItem(const TaskItem& item, const PinnedApp& pin, std::wstring_view foldedAumid, Messenger messenger,
+                                    const std::function<std::wstring(const std::wstring&)>& fileLocation = {});
+const TaskItem* FindNoticeTaskItem(const std::vector<TaskItem>& snapshot, const std::function<PinnedApp(const std::wstring&)>& pinFor,
+                                   const std::function<std::wstring(const std::wstring&)>& fileLocation, std::wstring_view foldedAumid,
+                                   std::wstring_view foldedApp, Messenger messenger);
 
 struct NoticeActionEnv {
     TrayModel* tray = nullptr;

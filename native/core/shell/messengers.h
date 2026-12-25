@@ -62,35 +62,78 @@ inline Messenger MessengerOfProgram(const std::wstring& program)
     return Messenger::None;
 }
 
+namespace detail {
+
+inline std::wstring_view StripMessengerPidSuffix(std::wstring_view raw)
+{
+    if (const size_t pidPos = raw.rfind(L"#pid:"); pidPos != std::wstring_view::npos) {
+        const std::wstring_view tail = raw.substr(pidPos + 5);
+        if (!tail.empty() && std::ranges::all_of(tail, [](wchar_t c) { return c >= L'0' && c <= L'9'; }))
+            return raw.substr(0, pidPos);
+    }
+    return raw;
+}
+
+template<size_t ExactN, size_t SuffixN> inline bool MatchesMessengerAumid(std::wstring_view raw, const std::array<std::wstring_view, ExactN>& exacts,
+                                                                          const std::array<std::wstring_view, SuffixN>& suffixes)
+{
+    raw = StripMessengerPidSuffix(raw);
+    if (raw.empty() || raw.find(L'\\') != std::wstring_view::npos || raw.find(L'/') != std::wstring_view::npos)
+        return false;
+    const std::wstring lower = MessengerLower(std::wstring(raw));
+    const size_t bang = lower.find(L'!');
+    const std::wstring_view pkg = bang == std::wstring::npos ? std::wstring_view(lower) : std::wstring_view(lower).substr(0, bang);
+    if (pkg.empty())
+        return false;
+    const size_t under = pkg.find(L'_');
+    const std::wstring_view stem = under == std::wstring_view::npos ? pkg : pkg.substr(0, under);
+    const auto matches = [&](std::wstring_view value) {
+        if (value.empty())
+            return false;
+        return std::ranges::any_of(exacts, [&](std::wstring_view exact) { return value == exact; }) ||
+               std::ranges::any_of(suffixes, [&](std::wstring_view suffix) { return value.size() > suffix.size() && value.ends_with(suffix); });
+    };
+    return matches(pkg) || (stem.size() != pkg.size() && matches(stem));
+}
+
+} // namespace detail
+
+// Bounded AUMID/key checks for QQ/TIM and WeChat (never substring-matching QQMusic, QQBrowser, etc.).
+inline bool IsQqAumidOrKey(std::wstring_view raw)
+{
+    static constexpr std::array<std::wstring_view, 7> kExact = {
+        L"qq", L"tim", L"tencent.qq", L"tencent.tim", L"tencentqq", L"qqdesktop", L"qqnt",
+    };
+    static constexpr std::array<std::wstring_view, 5> kSuffix = {
+        L".qq", L".tim", L".qqnt", L".qqdesktop", L".tencentqq",
+    };
+    return detail::MatchesMessengerAumid(raw, kExact, kSuffix);
+}
+
+inline bool IsWeChatAumidOrKey(std::wstring_view raw)
+{
+    static constexpr std::array<std::wstring_view, 5> kExact = {
+        L"wechat", L"weixin", L"tencent.wechat", L"tencent.weixin", L"xinwechat",
+    };
+    static constexpr std::array<std::wstring_view, 3> kSuffix = {
+        L".wechat",
+        L".weixin",
+        L".xinwechat",
+    };
+    return detail::MatchesMessengerAumid(raw, kExact, kSuffix);
+}
+
 // True when `key` (exe path, exe name, AUMID, or instance key) identifies WeChat or QQ/TIM,
 // which run multiple independent accounts side by side.
 inline bool IsMultiInstanceMessenger(std::wstring_view key)
 {
-    if (const size_t pidPos = key.rfind(L"#pid:"); pidPos != std::wstring_view::npos) {
-        const std::wstring_view tail = key.substr(pidPos + 5);
-        if (!tail.empty() && std::ranges::all_of(tail, [](wchar_t c) { return c >= L'0' && c <= L'9'; }))
-            key = key.substr(0, pidPos);
-    }
+    key = detail::StripMessengerPidSuffix(key);
     if (key.empty())
         return false;
     const Messenger byExe = MessengerOfProgram(std::wstring(key));
     if (byExe == Messenger::WeChat || byExe == Messenger::QQ)
         return true;
-    std::wstring lower = MessengerLower(std::wstring(key));
-    if (lower.find(L'\\') != std::wstring::npos || lower.find(L'/') != std::wstring::npos)
-        return false;
-    const size_t bang = lower.find(L'!');
-    const std::wstring pkg = bang == std::wstring::npos ? lower : lower.substr(0, bang);
-    if (pkg == L"wechat" || pkg == L"weixin" || pkg == L"qq" || pkg == L"tim")
-        return true;
-    const size_t under = pkg.find(L'_');
-    const std::wstring stem = under == std::wstring::npos ? pkg : pkg.substr(0, under);
-    if (stem == L"wechat" || stem == L"weixin" || stem == L"qq" || stem == L"tim")
-        return true;
-    for (const wchar_t* token : {L"tencentqq", L"qqdesktop", L"qqnt", L"tencent.qq", L"tencent.wechat", L"tencent.weixin", L"xinwechat"})
-        if (pkg.find(token) != std::wstring::npos)
-            return true;
-    return pkg.ends_with(L".qq") || pkg.ends_with(L".wechat") || pkg.ends_with(L".weixin");
+    return IsQqAumidOrKey(key) || IsWeChatAumidOrKey(key);
 }
 
 // A notice: by its source ("wechat", "feishu", a plain card's), else a Windows notification by its

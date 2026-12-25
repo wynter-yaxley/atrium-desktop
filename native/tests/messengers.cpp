@@ -2,6 +2,7 @@
 #include "shell/badge_apps.h"
 #include "shell/messengers.h"
 #include "shell/notification_listener.h"
+#include "shell/task_model.h"
 #include "shell/task_rules.h"
 #include "shell/tray_model.h"
 #include "shell/wechat_db.h"
@@ -37,6 +38,7 @@ TEST(MessengersTest, ProgramAndNoticeRecognition)
     EXPECT_EQ(MessengerOfNotice(L"windows", L"Mail", L"microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail"), Messenger::None)
         << "other apps' notifications follow notifyListener";
     EXPECT_EQ(MessengerOfNotice(L"windows", L"QQ Music", L"QQMusic"), Messenger::None) << "a name only containing QQ is not QQ";
+    EXPECT_EQ(MessengerOfNotice(L"windows", L"QQ音乐", L"Tencent.QQMusic"), Messenger::None) << "#594: QQ Music toast is not QQ";
 }
 
 TEST(MessengersTest, MessengerAlertsAndMultiInstance)
@@ -1186,11 +1188,21 @@ TEST(MessengersTest, MultiInstanceKeysAndDetection)
     EXPECT_TRUE(IsMultiInstanceMessenger(L"C:\\Program Files (x86)\\Tencent\\TIM\\Bin\\TIM.exe"));
     EXPECT_TRUE(IsMultiInstanceMessenger(L"d:\\apps\\weixin\\weixin.exe#pid:4242"));
     EXPECT_TRUE(IsMultiInstanceMessenger(L"tencent.qq_8wekyb3d8bbwe!app"));
+    EXPECT_TRUE(IsMultiInstanceMessenger(L"Tencent.QQ_8wekyb3d8bbwe!App"));
+    EXPECT_TRUE(IsMultiInstanceMessenger(L"QQ"));
+    EXPECT_TRUE(IsMultiInstanceMessenger(L"Tencent.QQ#pid:1234"));
     EXPECT_TRUE(IsMultiInstanceMessenger(L"wechat"));
+    EXPECT_TRUE(IsMultiInstanceMessenger(L"Tencent.WeChat_abc!App"));
     EXPECT_FALSE(IsMultiInstanceMessenger(L"C:\\Apps\\Feishu\\Feishu.exe"));
     EXPECT_FALSE(IsMultiInstanceMessenger(L"C:\\Apps\\WXWork\\WXWork.exe"));
     EXPECT_FALSE(IsMultiInstanceMessenger(L"C:\\Apps\\QQMusic\\QQMusic.exe"));
     EXPECT_FALSE(IsMultiInstanceMessenger(L"QQMusic"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"Tencent.QQMusic"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"Tencent.QQMusic_8wekyb3d8bbwe!App"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"QQBrowser"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"QQPlayer"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"QQGame"));
+    EXPECT_FALSE(IsMultiInstanceMessenger(L"WeChatDevTools"));
     EXPECT_FALSE(IsMultiInstanceMessenger(L""));
 
     EXPECT_EQ(InstanceTaskKey(L"d:\\apps\\weixin\\weixin.exe", 1001), L"d:\\apps\\weixin\\weixin.exe#pid:1001");
@@ -1279,6 +1291,142 @@ TEST(MessengersTest, ChatGptAndAntigravityBadges)
 
     tracker.ClearAll();
     EXPECT_FALSE(tracker.Any());
+}
+
+TEST(MessengersTest, QqAndWeChatAumidBoundaries)
+{
+    for (const wchar_t* id : {L"QQ", L"TIM", L"Tencent.QQ", L"Tencent.TIM", L"Tencent.QQ_8wekyb3d8bbwe!App", L"com.tencent.qq", L"com.tencent.qq!Main",
+                              L"com.tencent.qq_8wekyb3d8bbwe!App", L"QQNT", L"QQDesktop", L"TencentQQ", L"Tencent.QQNT", L"com.tencent.qqdesktop",
+                              L"com.tencent.tencentqq", L"com.tencent.tim", L"Tencent.QQ#pid:1234", L"Tencent.QQ_8wekyb3d8bbwe!App#pid:5678"})
+        EXPECT_TRUE(IsQqAumidOrKey(id)) << id;
+
+    for (const wchar_t* id :
+         {L"Tencent.QQMusic", L"Tencent.QQMusic_8wekyb3d8bbwe!App", L"QQMusic", L"QQBrowser", L"QQPlayer", L"QQGame", L"Tencent.QQBrowser", L"WeChat",
+          L"WeChatDevTools", L"C:\\Program Files\\Tencent\\QQNT\\QQ.exe", L"C:/Apps/QQ/QQ.exe", L".qq", L"", L"!App", L"#pid:1234", L"Tencent.QQ#pid:abc"})
+        EXPECT_FALSE(IsQqAumidOrKey(id)) << id;
+
+    for (const wchar_t* id : {L"WeChat", L"Weixin", L"Tencent.WeChat", L"Tencent.Weixin", L"XinWeChat", L"Tencent.WeChat_abc!App", L"com.tencent.wechat",
+                              L"com.tencent.weixin", L"com.tencent.xinWeChat", L"Tencent.WeChat#pid:42"})
+        EXPECT_TRUE(IsWeChatAumidOrKey(id)) << id;
+
+    for (const wchar_t* id :
+         {L"WeChatDevTools", L"Tencent.WeChatDevTools", L"Tencent.QQ", L"Tencent.QQMusic", L"D:\\Apps\\Weixin\\Weixin.exe", L".wechat", L""})
+        EXPECT_FALSE(IsWeChatAumidOrKey(id)) << id;
+}
+
+TEST(MessengersTest, NoticeTaskItemAvoidsQqMusicAndRanksMatches)
+{
+    const auto makeHwnd = [](uintptr_t value) { return reinterpret_cast<HWND>(value); };
+
+    // #594: QQ pin at index 10 (0 windows) + QQ音乐 pin (Tencent.QQMusic) at index 13 (0 windows).
+    std::vector<TaskItem> snapshot;
+    std::map<std::wstring, PinnedApp> pins;
+    for (int i = 0; i < 17; ++i) {
+        if (i == 10) {
+            snapshot.push_back(TaskItem{.key = L"qq", .name = L"QQ", .pinned = true, .pinIndex = 10});
+            pins[L"qq"] = PinnedApp{.name = L"QQ", .path = L"D:\\软件\\QQ.exe", .aumid = L"QQ"};
+        } else if (i == 13) {
+            snapshot.push_back(TaskItem{.key = L"tencent.qqmusic", .name = L"QQ音乐", .pinned = true, .pinIndex = 13});
+            pins[L"tencent.qqmusic"] =
+                PinnedApp{.name = L"QQ音乐", .path = L"D:\\Program Files\\Tencent\\QQMusic\\QQMusic2282.22.51.58\\QQMusic.exe", .aumid = L"Tencent.QQMusic"};
+        } else {
+            const std::wstring key = L"app." + std::to_wstring(i);
+            snapshot.push_back(TaskItem{.key = key, .name = L"App" + std::to_wstring(i), .pinned = true, .pinIndex = i});
+            pins[key] = PinnedApp{.name = L"App" + std::to_wstring(i), .aumid = key};
+        }
+    }
+    const auto pinFor = [&](const std::wstring& key) {
+        const auto it = pins.find(key);
+        return it != pins.end() ? it->second : PinnedApp{};
+    };
+    const auto fileLoc = [&](const std::wstring& key) {
+        const auto it = pins.find(key);
+        return it != pins.end() ? it->second.path : std::wstring{};
+    };
+
+    EXPECT_EQ(MatchNoticeTaskItem(snapshot[10], pins[L"qq"], L"qq", Messenger::QQ, fileLoc), NoticeTaskMatch::Exact);
+    EXPECT_EQ(MatchNoticeTaskItem(snapshot[13], pins[L"tencent.qqmusic"], L"qq", Messenger::QQ, fileLoc), NoticeTaskMatch::None);
+
+    const TaskItem* matched = FindNoticeTaskItem(snapshot, pinFor, fileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq") << "#594: QQ toast must resolve QQ pin rather than Tencent.QQMusic";
+
+    // Even if QQ音乐 has a visible window while QQ is in the tray, Tencent.QQMusic must not match QQ.
+    snapshot[13].windows = {makeHwnd(13)};
+    matched = FindNoticeTaskItem(snapshot, pinFor, fileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq");
+
+    // Exact windowless match beats later loose messenger match, and beats earlier loose messenger match.
+    const PinnedApp qqPin{.name = L"QQ", .path = L"D:\\Apps\\QQ.exe", .aumid = L"QQ"};
+    const PinnedApp timPin{.name = L"TIM", .path = L"C:\\Program Files (x86)\\Tencent\\TIM\\Bin\\TIM.exe", .aumid = L"TIM"};
+    const std::map<std::wstring, PinnedApp> messengerPins{{L"qq", qqPin}, {L"tim", timPin}};
+    const auto messengerPinFor = [&](const std::wstring& key) {
+        const auto it = messengerPins.find(key);
+        return it != messengerPins.end() ? it->second : PinnedApp{};
+    };
+    const auto messengerFileLoc = [&](const std::wstring& key) {
+        const auto it = messengerPins.find(key);
+        return it != messengerPins.end() ? it->second.path : std::wstring{};
+    };
+
+    const TaskItem qqClosed{.key = L"qq", .name = L"QQ", .pinned = true, .pinIndex = 0};
+    const TaskItem timClosed{.key = L"tim", .name = L"TIM", .pinned = true, .pinIndex = 1};
+    EXPECT_EQ(MatchNoticeTaskItem(timClosed, timPin, L"qq", Messenger::QQ, messengerFileLoc), NoticeTaskMatch::Messenger);
+
+    const std::vector<TaskItem> qqThenTim{qqClosed, timClosed};
+    matched = FindNoticeTaskItem(qqThenTim, messengerPinFor, messengerFileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq") << "exact windowless match must not be overwritten by later loose match";
+
+    const std::vector<TaskItem> timThenQq{timClosed, qqClosed};
+    matched = FindNoticeTaskItem(timThenQq, messengerPinFor, messengerFileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq") << "exact windowless match beats earlier loose match";
+
+    // Windowed exact match beats earlier windowed loose match (no premature return on loose windowed match).
+    TaskItem timOpen = timClosed;
+    timOpen.windows = {makeHwnd(1)};
+    TaskItem qqOpen = qqClosed;
+    qqOpen.windows = {makeHwnd(2)};
+    const std::vector<TaskItem> openTimThenOpenQq{timOpen, qqOpen};
+    matched = FindNoticeTaskItem(openTimThenOpenQq, messengerPinFor, messengerFileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq") << "windowed exact match beats earlier windowed loose match";
+
+    // Windowed loose match beats windowless exact match ((hasWindow, isExact) order).
+    const std::vector<TaskItem> closedQqThenOpenPackagedQq{
+        qqClosed,
+        TaskItem{.key = L"com.tencent.qq", .name = L"QQ Desktop", .windows = {makeHwnd(3)}},
+    };
+    matched = FindNoticeTaskItem(closedQqThenOpenPackagedQq, messengerPinFor, messengerFileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"com.tencent.qq") << "visible windowed match outranks windowless pin";
+
+    // Equal-tier windowless ties keep the first match rather than being overwritten by a later item.
+    const std::vector<TaskItem> twoWindowlessExact{
+        TaskItem{.key = L"qq", .name = L"QQ First", .pinned = true, .pinIndex = 0},
+        TaskItem{.key = L"d:\\alt\\qq.exe", .name = L"QQ Second", .pinned = true, .pinIndex = 1},
+    };
+    const auto twoExactFileLoc = [](const std::wstring& key) { return key == L"d:\\alt\\qq.exe" ? std::wstring(L"D:\\Alt\\QQ.exe") : std::wstring{}; };
+    matched = FindNoticeTaskItem(twoWindowlessExact, {}, twoExactFileLoc, L"qq", L"qq", Messenger::QQ);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"qq") << "equal-tier windowless matches keep the first item";
+
+    // Fallback name matching keeps the first windowless item unless a later item has a visible window.
+    const std::vector<TaskItem> fallbackWindowless{
+        TaskItem{.key = L"demo.first", .name = L"Demo"},
+        TaskItem{.key = L"demo.second", .name = L"Demo"},
+    };
+    matched = FindNoticeTaskItem(fallbackWindowless, {}, {}, L"other.aumid", L"demo", Messenger::None);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"demo.first");
+
+    std::vector<TaskItem> fallbackWithWindow = fallbackWindowless;
+    fallbackWithWindow[1].windows = {makeHwnd(9)};
+    matched = FindNoticeTaskItem(fallbackWithWindow, {}, {}, L"other.aumid", L"demo", Messenger::None);
+    ASSERT_NE(matched, nullptr);
+    EXPECT_EQ(matched->key, L"demo.second");
 }
 
 } // namespace
