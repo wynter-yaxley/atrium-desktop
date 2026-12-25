@@ -218,6 +218,19 @@ Rows show a state plate (with concentric corners) only when the row itself is cl
 
 A ring showing a proportion (battery, Bluetooth device battery, system load): stroke = radius × 0.24, round caps; Track background ring, filled clockwise from top in Text, Accent or a function colour (Red for low battery, Green while charging). Holds a 24 or 32 icon box or a numeric value at its centre. Value changes transition on the Smooth spring.
 
+### Trend line
+
+A value's last minute (system load, network speed): one point a second, the newest at the right edge.
+
+| Part | Specification |
+| --- | --- |
+| Line | A smooth curve through every point that never passes beyond its neighbouring points; 1.6 wide, or 2 when the plot is taller than 60; fades in from the left over plot width × 0.15, at most 48 |
+| Fill | The line's colour, fading down from 42% to 0 and out at both sides; the second line of a plot uses 24% |
+| End point | A dot with a radius of 1.75 × the line width, in a 24% glow with a radius of 3.5 × the line width |
+
+- **Colour.** A single line uses Accent or a function colour; two lines use two colours, or two opacities on a monochrome material.
+- **A new second.** The whole line slides left over 700 ms with Ease Out, the end point following the curve without a jump. It does not animate while out of sight.
+
 ### Badge
 
 A count or dot overlaid on an icon's corner.
@@ -358,6 +371,7 @@ An 82 × 96 tile with a 56 icon or thumbnail above and a single-line centred Foo
 | Card | `Card` | `TileStyle`, `GroupStyle`, `CardButtonStyle` |
 | Grouped list | — | `GroupStyle`, `PinItemStyle`, `ListReorderButtons` |
 | Ring | `Ring` | — |
+| Trend line | `Trend`, `TrendArrived` | — |
 | Badge | `BadgeCount`, `BadgeDot`, `BadgeDotAt`, `StatusDot`, `DrawCountBadge` | — |
 | Tag | `Tag`, `TagWidth` | `TagStyle`, `TagTextStyle` |
 | Keyboard shortcut | `Keycap`, `KeyHints` | `KeycapStyle`, `KeycapTextStyle` |

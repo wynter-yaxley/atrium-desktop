@@ -113,6 +113,8 @@ Interface opacities take only values from the table below. Light ink sits on dar
 
 Ink switches to dark when L > 0.50 and back to light when L < 0.42; between the two thresholds it holds steady to avoid flickering near the boundary. Switching fades over 450 ms with Ease Out. Ink is decided per region: on the same bar, the clock and icons may use opposite inks.
 
+**One word, one ink.** A line of text crossing a light–dark boundary changes ink only at the nearest space; a line without spaces keeps one ink throughout. Pieces of text that belong together are judged as one region and share one ink: CPU, GPU and RAM in the menu bar with their values, a value and its unit, the options of a segmented control (the selected one takes its ink from the thumb's own fill).
+
 **Monochrome icons follow ink.** Tray icons made of a single colour (white or black) follow the same rule as text: white icons turn dark on light glass, and black icons turn light on dark glass. Icons with a coloured badge recolour only their neutral part. Square icons with their own backing plate and two-tone icons with a black outline on a white fill remain unchanged.
 
 #### Accent and Function Colours
@@ -313,7 +315,7 @@ System graphics that have no static shape in the icon set or change continuously
 
 Wi‑Fi fan (signal bars), battery (charge level and charging bolt), input method glyphs, control centre switches, rate arrows, now playing bars, playback controls (play, pause, previous, next) and weather.
 
-Status rings, progress rings, clock dials and sparklines are data graphics, not icons.
+Status rings, progress rings, clock dials and trend lines are data graphics, not icons.
 
 **One drawing per graphic.** Wi‑Fi and battery use the same drawing everywhere; speaker and charging bolt use the same icon from the icon set everywhere. Rate arrows have one geometry: height = cap height of adjacent text (font size × 0.748), width = height × 0.7, stroke = height × 1.5 / (13 × 0.748), which equals 1.5 beside Body.
 
@@ -373,10 +375,11 @@ Pop uses a higher bounce because its travel is only 8%: the peak overshoots the 
 | Menu bar lyrics turning into playback buttons | 220 ms cross-fade after a 100 ms rest | Smoothstep |
 | Click ripple | 520 ms (panel) / 720 ms (bar), opacity decays as (1 − t)² | Ease Out |
 | Ink transition | 450 ms | Ease Out |
+| Trend line taking in a new second | 700 ms | Ease Out |
 | App launch icon hop | Single 480 ms hop, height 0.32 × icon | sin² (zero velocity at lift-off and landing) |
 | Status ring showing volume or brightness | Holds 1500 ms | Approach 12/s |
 
-Direct responses to input (hover, press, expand) complete within 100–350 ms. Durations over 500 ms are reserved for ambient changes (ink fades) and never block the user's next action.
+Direct responses to input (hover, press, expand) complete within 100–350 ms. Durations over 500 ms are reserved for ambient changes (ink fades, trend lines) and never block the user's next action.
 
 ### 9 States
 
@@ -528,7 +531,7 @@ A 24-tall strip along the top of the screen. On the left sit the three titles At
 
 #### Text and Icons
 
-- One text style only: Body 13, Medium. Smaller text and line wrapping are prohibited. Hierarchy uses ink alone: disconnected network speed uses Faint; CPU and similar labels use Subtext.
+- One text style only: Body 13, Medium. Smaller text and line wrapping are prohibited. Hierarchy uses ink alone: disconnected network speed uses Faint; CPU and similar labels use Subtext; CPU, GPU and RAM share one ink as a group (§3).
 - Dynamic entries reserve width for their widest sample: the clock replaces digits with 0, network speed measures against "1023 KB/s" and "99.9 MB/s", and CPU and similar metrics measure against "100%".
 - Icons use the 16 box, with ink width determining entry width: magnifier 14 × 14, Bluetooth 8.4 × 12.6, wired network 14 × 13.7, airplane 14 × 12.5, Wi‑Fi 13.3 × 10, weather Ø14, battery 22 × 12, tray chevron 9.8 × 5.7, app icons 14 tall and at most 22 wide.
 - Control centre icon: two outlined capsules 5.5 tall with a 1 gap (14 × 12), each containing a solid knob of diameter 4—top left, bottom right—inside the stroke centreline.
@@ -674,7 +677,7 @@ Popups sit 12 above the bar and stay within the workspace. The start menu aligns
 | Wi‑Fi | Selecting a secured network expands a card below with the control library's password field and a "Connect" button; errors use an inline notice |
 | Cast | One tile (height 72) for each of the four projection modes, illustrating two displays |
 | VPN | The tile and round button are not switches — clicking opens the VPN sub-page; fills with Accent when any connection is up, with "Connected" or "Not connected" on the tile's state line. Each sub-page row (height 44) shows the connection name and state (Connected, Not connected, Connecting…, Disconnecting… or a plain failure reason) with a small "Connect" or "Disconnect" button on hover; when none exist, uses the control library's empty state (`vpn` icon, "No VPN connections", and a note that only VPNs added in Windows Settings appear here), keeping the "VPN settings" footer link |
-| System | Opens from the menu bar's CPU, GPU and RAM. Three rings on top (radius 24, percentage inside in Footnote Semibold), the chosen one on Card with a 2-wide accent stroke; Orange from 70%, Red from 90%, Green otherwise. Below, what the chosen one is and its last minute as a line (Accent, the newest second at the right edge), then "Using the most": each app with a 24 icon, its name and value; a click switches to its window. Footer "Open Task Manager" |
+| System | Opens from the menu bar's CPU, GPU and RAM. From top to bottom: a segmented control for CPU, GPU or Memory (GPU is left out when there is no reading); the current load (Display Semibold, its "%" in Title, Subtext) with one line about it (the processor's or graphics card's model, or memory used and total, Footnote); a trend line of the last minute starting from the panel's left edge, with a Divider reference line at 50%; "Using the most", up to 5 rows: a 24 icon, the name, a 64 × 4 share bar (the first app's is full) and the value; a click switches to the app's window. The trend line and share bars are Accent, Orange from 70% and Red from 90%; the large number is always Text. On switching, the thumb (Approach 16/s), the trend line and the large number (8/s) move from the current value to the new one; apps changing places and shares use Approach 10/s. Footer "Open Task Manager" |
 | Battery | Opens from the menu bar's battery. Charge ring (radius 28), percentage (Title) and the time left or until full, with the power on the right; one row for the energy saver switch; battery health and charge cycles where the device reports them. Footer "Battery settings" |
 | Studio effects | Each supported effect has a row with its saved Windows default or mode as the subtitle and a trailing chevron. Select a row or “Change in Windows Settings” to open that camera’s settings. Reopening Control Center refreshes the defaults. |
 
@@ -896,7 +899,7 @@ The Colour weather widget uses sky gradients: clear day #2F7BD6 → #63A9EA, cle
 #### Content
 
 - **Weather.** City Headline, primary temperature Hero, condition Body, high/low Footnote (Body on Medium); Medium adds 6 hourly columns (time Footnote, temperature Body); Large adds a 5-day forecast (Body) whose daily range bars share a weekly scale running cold to warm (−5 °C #5AC8FA, 8 °C #63E6BE, 18 °C #FFD60A, 28 °C #FF9F0A, 36 °C #FF453A), with a double-ring dot marking the current temperature on today's bar as in the weather panel. Weather graphics are coloured: sun and bolt #FFD60A, rain #64D2FF; with light ink, crescent #F2F2F7, cloud #F7F8FA and storm cloud #D1D5DB; with dark ink, crescent #F5C451, cloud #A4ADB8 and storm cloud #7D8794.
-- **Network.** One row each for download and upload: rate arrow, tabular value and smaller unit aligned on one baseline; values use Title / Headline on Small and Large Title / Title on Medium. The sparkline covers one minute with the newest second on the right edge; download blue #0A84FF, upload orange #FF9F0A. The vertical axis rounds peak speed up to 1, 2 or 5 × 10ⁿ, with a floor of 16 KB/s.
+- **Network.** One row each for download and upload: rate arrow, tabular value and smaller unit aligned on one baseline; values use Title / Headline on Small and Large Title / Title on Medium. The control library's trend line covers one minute, both series over one Track baseline; download blue #0A84FF, upload orange #FF9F0A with a lighter fill (24%). The vertical axis rounds peak speed up to 1, 2 or 5 × 10ⁿ, with a floor of 16 KB/s; a change of scale moves together with the new second. While the widget is covered, the trend line does not animate.
 - **Bluetooth devices.** Lists only connected devices reporting battery level, up to 4. Small shows 2 × 2 rings (radius 21) enclosing each device icon; Medium shows four rows. 20% and below is red; all else is green.
 
 Other widgets:
