@@ -726,6 +726,7 @@ bool HandleHostTimer(HWND h, WPARAM w)
                 return true;
             }
             Log(L"core: displays settled: renderers set up again");
+            RebindDisplaySetupIfNeeded(nullptr, true);
             SyncDisplayBars(g_app.displaySettings, true);
             UpdateDesktopMonitor(true);
         }
@@ -763,6 +764,7 @@ void HandleDisplayOrDpiMessage(HWND h)
     }
     if (g_app.chrome)
         g_app.chrome->Enforce();
+    RebindDisplaySetupIfNeeded();
     SyncDisplayBars(g_app.displaySettings, true);
     SetTimer(h, kDisplaySettleTimer, 2000, nullptr);
     UpdateDesktopMonitor(true);

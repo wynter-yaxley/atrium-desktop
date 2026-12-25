@@ -1,5 +1,6 @@
 #include "shell/desktop_shelf.h"
 #include "ui/desktop_widgets.h"
+#include "ui/display_setup.h"
 #include "ui/now_playing_card.h"
 #include "ui/widget_faces.h"
 
@@ -451,4 +452,104 @@ TEST(WidgetLayoutTest, MenuBarAndBarReserveKeepWidgetPositionsStableAcrossVisibi
     EXPECT_TRUE(EqualRect(&waLeftVis, &waLeftAuto));
     EXPECT_EQ(waLeftVis.left, 90);
     EXPECT_EQ(waLeftVis.top, 24);
+}
+
+TEST(WidgetLayoutTest, MonitorHardwareIdExtractsPnpSegmentAndRejectsFallbacks)
+{
+    EXPECT_EQ(MonitorHardwareId(LR"(\\?\DISPLAY#CSW1668#5&1c6d0779&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})"), L"CSW1668");
+    EXPECT_EQ(MonitorHardwareId(LR"(\\?\DISPLAY#AOC2790#5&2a3b4c5d&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})"), L"AOC2790");
+    EXPECT_EQ(MonitorHardwareId(LR"(display\csw1668\5&1c6d0779&0&UID256)"), L"CSW1668");
+    EXPECT_EQ(MonitorHardwareId(LR"(\\.\DISPLAY1)"), L"");
+    EXPECT_EQ(MonitorHardwareId(L"old"), L"");
+    EXPECT_EQ(MonitorHardwareId(L"new"), L"");
+    EXPECT_EQ(MonitorHardwareId(L"DEFAULT_MONITOR"), L"");
+    EXPECT_EQ(MonitorHardwareId(LR"(\\?\DISPLAY#Default_Monitor#5&123&0&UID0#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})"), L"");
+}
+
+TEST(WidgetLayoutTest, Tier2HardwareIdRebindHandlesZeroSerialEdpAndRejectsAmbiguityOrEdidConflict)
+{
+    const std::wstring edpOld = LR"(\\?\DISPLAY#CSW1668#5&1c6d0779&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})";
+    const std::wstring edpNew = LR"(\\?\DISPLAY#CSW1668#4&2b7e9100&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})";
+    const std::wstring extA = LR"(\\?\DISPLAY#AOC2790#5&11111111&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})";
+    const std::wstring extB = LR"(\\?\DISPLAY#AOC2790#5&22222222&0&UID257#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})";
+    const std::wstring extC = LR"(\\?\DISPLAY#AOC2790#5&33333333&0&UID258#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7})";
+    auto noEdid = [](const std::wstring&) { return std::vector<BYTE>{}; };
+
+    // 1-to-1 zero-serial eDP rebind updates widgets and seededDisplays without duplicates.
+    {
+        WidgetLayoutData layout;
+        layout.seededDisplays = {edpOld};
+        layout.widgets = {{WidgetKind::Clock, WidgetSize::Small, 0, 0, edpOld, {}}};
+        std::vector<std::pair<std::wstring, std::wstring>> pairs;
+        ASSERT_TRUE(RebindWidgetDisplays(layout.widgets, layout.seededDisplays, {{edpNew}}, noEdid, &pairs));
+        ASSERT_EQ(pairs.size(), 1u);
+        EXPECT_EQ(pairs[0].first, edpOld);
+        EXPECT_EQ(pairs[0].second, edpNew);
+        EXPECT_EQ(layout.widgets[0].display, edpNew);
+        EXPECT_EQ(layout.seededDisplays, (std::vector<std::wstring>{edpNew}));
+    }
+
+    // Rebinding when seededDisplays already contains the target ID drops the old ID without duplicates.
+    {
+        WidgetLayoutData layout;
+        layout.seededDisplays = {edpOld, edpNew};
+        layout.widgets = {{WidgetKind::Notes, WidgetSize::Small, 1, 0, edpOld, {}}};
+        ASSERT_TRUE(RebindWidgetDisplays(layout.widgets, layout.seededDisplays, {{edpNew}}, noEdid));
+        EXPECT_EQ(layout.widgets[0].display, edpNew);
+        EXPECT_EQ(layout.seededDisplays, (std::vector<std::wstring>{edpNew}));
+    }
+
+    // Ambiguity rejection: two online displays share AOC2790.
+    {
+        std::vector<WidgetRecord> widgets{{WidgetKind::Clock, WidgetSize::Small, 0, 0, extA, {}}};
+        EXPECT_FALSE(RebindWidgetDisplays(widgets, {{extB}, {extC}}, noEdid));
+        EXPECT_EQ(widgets[0].display, extA);
+    }
+
+    // Conflict rejection: distinct non-empty EDID identities disagree despite same hardware ID.
+    {
+        std::vector<WidgetRecord> widgets{{WidgetKind::Clock, WidgetSize::Small, 0, 0, extA, {}}};
+        auto conflictingEdid = [](const std::wstring& id) { return id.find(L"11111111") != std::wstring::npos ? std::vector<BYTE>{1} : std::vector<BYTE>{2}; };
+        EXPECT_FALSE(RebindWidgetDisplays(widgets, {{extB}}, conflictingEdid));
+        EXPECT_EQ(widgets[0].display, extA);
+    }
+
+    // Settings::displays rebind uses the same two-tier planner.
+    {
+        Settings s;
+        s.displays = std::vector<DisplaySetup>{{.id = edpOld, .widgets = false}};
+        std::vector<std::pair<std::wstring, std::wstring>> rebound;
+        ASSERT_TRUE(RebindDisplaySettings(s, {{nullptr, edpNew, {}, {}, true}}, &rebound, noEdid));
+        ASSERT_EQ(rebound.size(), 1u);
+        EXPECT_EQ(rebound[0].first, edpOld);
+        EXPECT_EQ(rebound[0].second, edpNew);
+        ASSERT_TRUE(s.displays.has_value());
+        ASSERT_EQ(s.displays->size(), 1u);
+        EXPECT_EQ((*s.displays)[0].id, edpNew);
+        EXPECT_EQ((*s.displays)[0].widgets, std::optional<bool>(false));
+    }
+}
+
+TEST(WidgetLayoutTest, PhotoPathPersistsAcrossJsonRoundTripAndCopy)
+{
+    WidgetLayoutData data;
+    ASSERT_TRUE(ParseWidgetLayoutJson(
+        LR"({"widgets":[{"id":"aa11bb22","kind":"photos","size":"medium","folder":"D:\\Photos","photo":"D:\\Photos\\01.jpg","photoMinutes":0}]})", L"main",
+        data));
+    ASSERT_EQ(data.widgets.size(), 1u);
+    EXPECT_EQ(data.widgets[0].content.folder, L"D:\\Photos");
+    EXPECT_EQ(data.widgets[0].content.photo, L"D:\\Photos\\01.jpg");
+    EXPECT_EQ(data.widgets[0].content.photoMinutes, 0);
+
+    WidgetLayoutData restored;
+    ASSERT_TRUE(ParseWidgetLayoutJson(SerializeWidgetLayoutJson(data), L"main", restored));
+    ASSERT_EQ(restored.widgets.size(), 1u);
+    EXPECT_EQ(restored.widgets[0].content.folder, L"D:\\Photos");
+    EXPECT_EQ(restored.widgets[0].content.photo, L"D:\\Photos\\01.jpg");
+    EXPECT_EQ(restored.widgets[0].content.photoMinutes, 0);
+
+    const WidgetContent copy = CopyWidgetContent(restored.widgets[0].content);
+    EXPECT_EQ(copy.folder, L"D:\\Photos");
+    EXPECT_EQ(copy.photo, L"D:\\Photos\\01.jpg");
+    EXPECT_EQ(copy.photoMinutes, 0);
 }

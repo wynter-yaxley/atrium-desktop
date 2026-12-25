@@ -10,6 +10,9 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace atrium {
 
@@ -288,6 +291,129 @@ std::vector<BYTE> MonitorIdentity(const std::wstring& interfacePath)
     }
     SetupDiDestroyDeviceInfoList(set);
     return edid;
+}
+
+std::wstring MonitorHardwareId(std::wstring_view interfacePath)
+{
+    constexpr std::wstring_view kPrefix = L"DISPLAY";
+    for (size_t pos = 0; pos + kPrefix.size() + 2 <= interfacePath.size(); ++pos) {
+        if (pos > 0) {
+            const wchar_t prev = interfacePath[pos - 1];
+            if (prev != L'\\' && prev != L'/' && prev != L'#')
+                continue;
+        }
+        if (!EqualsIgnoreCase(interfacePath.substr(pos, kPrefix.size()), kPrefix))
+            continue;
+        const wchar_t sep = interfacePath[pos + kPrefix.size()];
+        if (sep != L'#' && sep != L'\\')
+            continue;
+        const size_t start = pos + kPrefix.size() + 1;
+        const size_t end = interfacePath.find_first_of(L"#\\", start);
+        if (end == std::wstring_view::npos || end <= start)
+            return {};
+        std::wstring hwid(interfacePath.substr(start, end - start));
+        for (wchar_t& ch : hwid)
+            if (ch >= L'a' && ch <= L'z')
+                ch = wchar_t(ch - (L'a' - L'A'));
+        if (hwid.empty() || hwid == L"DEFAULT_MONITOR")
+            return {};
+        return hwid;
+    }
+    return {};
+}
+
+std::vector<std::pair<std::wstring, std::wstring>> PlanDisplayIdRebinds(const std::vector<std::wstring>& savedIds, const std::vector<std::wstring>& onlineIds,
+                                                                        const std::function<std::vector<BYTE>(const std::wstring&)>& identity)
+{
+    std::vector<std::wstring> uniqueOnline;
+    std::unordered_set<std::wstring> onlineSet;
+    for (const std::wstring& id : onlineIds) {
+        if (!id.empty() && onlineSet.insert(id).second)
+            uniqueOnline.push_back(id);
+    }
+    if (uniqueOnline.empty())
+        return {};
+
+    std::vector<std::wstring> offline;
+    std::unordered_set<std::wstring> offlineSet;
+    std::unordered_set<std::wstring> occupiedOnline;
+    for (const std::wstring& id : savedIds) {
+        if (id.empty())
+            continue;
+        if (onlineSet.contains(id))
+            occupiedOnline.insert(id);
+        else if (offlineSet.insert(id).second)
+            offline.push_back(id);
+    }
+    if (offline.empty() || occupiedOnline.size() == uniqueOnline.size())
+        return {};
+
+    // Query SetupAPI at most once per unique display path.
+    std::unordered_map<std::wstring, std::vector<BYTE>> idCache;
+    idCache.reserve(offline.size() + uniqueOnline.size());
+    auto lookupIdentity = [&](const std::wstring& id) -> const std::vector<BYTE>& {
+        auto [it, inserted] = idCache.try_emplace(id);
+        if (inserted && identity)
+            it->second = identity(id);
+        return it->second;
+    };
+    for (const std::wstring& id : offline)
+        lookupIdentity(id);
+    for (const std::wstring& id : uniqueOnline)
+        lookupIdentity(id);
+
+    std::vector<std::pair<std::wstring, std::wstring>> rebinds;
+    std::unordered_set<std::wstring> matchedOffline;
+
+    // Tier 1: exact non-empty EDID identity (with serial), counting all online displays for ambiguity.
+    std::map<std::vector<BYTE>, std::vector<std::wstring>> savedByEdid, onlineByEdid;
+    for (const std::wstring& id : offline)
+        if (const auto& edid = lookupIdentity(id); !edid.empty())
+            savedByEdid[edid].push_back(id);
+    for (const std::wstring& id : uniqueOnline)
+        if (const auto& edid = lookupIdentity(id); !edid.empty())
+            onlineByEdid[edid].push_back(id);
+    for (const auto& [key, sources] : savedByEdid) {
+        const auto target = onlineByEdid.find(key);
+        if (sources.size() != 1 || target == onlineByEdid.end() || target->second.size() != 1)
+            continue;
+        const std::wstring& src = sources.front();
+        const std::wstring& dst = target->second.front();
+        if (occupiedOnline.contains(dst))
+            continue;
+        rebinds.emplace_back(src, dst);
+        matchedOffline.insert(src);
+        occupiedOnline.insert(dst);
+    }
+
+    // Tier 2: 1-to-1 MonitorHardwareId fallback for zero-serial eDP / purged / MUX-switched paths.
+    std::map<std::wstring, std::vector<std::wstring>> savedByHwid, onlineByHwid;
+    for (const std::wstring& id : offline) {
+        if (matchedOffline.contains(id))
+            continue;
+        if (std::wstring hwid = MonitorHardwareId(id); !hwid.empty())
+            savedByHwid[std::move(hwid)].push_back(id);
+    }
+    for (const std::wstring& id : uniqueOnline)
+        if (std::wstring hwid = MonitorHardwareId(id); !hwid.empty())
+            onlineByHwid[std::move(hwid)].push_back(id);
+    for (const auto& [hwid, sources] : savedByHwid) {
+        const auto target = onlineByHwid.find(hwid);
+        if (sources.size() != 1 || target == onlineByHwid.end() || target->second.size() != 1)
+            continue;
+        const std::wstring& src = sources.front();
+        const std::wstring& dst = target->second.front();
+        if (occupiedOnline.contains(dst))
+            continue;
+        const auto& idSrc = lookupIdentity(src);
+        const auto& idDst = lookupIdentity(dst);
+        if (!idSrc.empty() && !idDst.empty() && idSrc != idDst)
+            continue;
+        rebinds.emplace_back(src, dst);
+        occupiedOnline.insert(dst);
+    }
+
+    return rebinds;
 }
 
 std::vector<DisplayInfo> ConnectedDisplays()

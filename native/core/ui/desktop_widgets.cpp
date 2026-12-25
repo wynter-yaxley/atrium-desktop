@@ -266,17 +266,29 @@ bool DesktopWidgets::SetOptions(const std::wstring& options)
 {
     const std::wstring id = WidgetOptionText(options, L"id");
     const auto it = std::ranges::find_if(widgets_, [&](const auto& w) { return !id.empty() && w->content.id == id; });
-    if (it == widgets_.end() || !ReadWidgetOptions(options, (*it)->content))
+    if (it == widgets_.end())
+        return false;
+    const std::wstring oldFolder = (*it)->content.folder;
+    if (!ReadWidgetOptions(options, (*it)->content))
         return false;
     Widget& w = **it;
+    const bool folderChanged = w.kind == WidgetKind::Photos && w.content.folder != oldFolder;
+    if (folderChanged) {
+        w.content.photo.clear();
+        photoRetries_.erase(&w);
+    }
     Save();
     UpdateSources();
     if (w.kind == WidgetKind::System) {
         diskSampled_ = false; // another disk may show now
         SampleSystem();
     }
-    if (w.kind == WidgetKind::Photos)
-        LoadPhoto(w, true);
+    if (w.kind == WidgetKind::Photos) {
+        if (folderChanged)
+            LoadPhoto(w, true);
+        else if (!w.content.image)
+            LoadPhoto(w, false);
+    }
     if (w.surface)
         w.surface->Invalidate();
     return true;
@@ -354,7 +366,12 @@ void DesktopWidgets::SetEnabled(bool on)
         showHook_ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, nullptr, OnWinEvent, 0, 0, flags);
         uncloakHook_ = SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, OnWinEvent, 0, 0, flags);
         Restack();
-        Log(L"widgets: on (%zu)", widgets_.size());
+        const size_t activeCount = static_cast<size_t>(std::ranges::count_if(widgets_, [](const auto& w) { return w->displayActive; }));
+        const size_t parked = widgets_.size() - activeCount;
+        if (parked > 0)
+            Log(L"widgets: on (%zu total, %zu active, %zu on offline display)", widgets_.size(), activeCount, parked);
+        else
+            Log(L"widgets: on (%zu)", widgets_.size());
     } else {
         for (HWINEVENTHOOK* h : {&hook_, &minHook_, &showHook_, &uncloakHook_})
             if (*h)
@@ -437,7 +454,7 @@ void DesktopWidgets::BuildWidget(Widget& w)
         AttachDropTarget(w);
     Place(w, false);
     if (w.kind == WidgetKind::Photos && !w.overflowHidden)
-        LoadPhoto(w, true);
+        LoadPhoto(w, false);
 }
 
 void DesktopWidgets::Build()
@@ -457,6 +474,7 @@ void DesktopWidgets::Clear()
     }
     widgets_.clear();
     seededDisplays_.clear();
+    photoRetries_.clear();
 }
 
 void DesktopWidgets::AttachDropTarget(Widget& w)
@@ -575,7 +593,7 @@ void DesktopWidgets::RefitToGrid(bool glide)
                 if (enabled_ && !w.surface)
                     BuildWidget(w);
                 else if (w.kind == WidgetKind::Photos && !w.content.image && w.surface)
-                    LoadPhoto(w, true);
+                    LoadPhoto(w, false);
             }
             Place(w, glide && wasVisible);
         }
@@ -658,6 +676,7 @@ void DesktopWidgets::RemoveNow(Widget& w)
         editingWidget_ = nullptr;
     std::unique_ptr<Widget> gone = std::move(*it);
     widgets_.erase(it);
+    photoRetries_.erase(gone.get());
     DetachDropTarget(*gone);
     if (gone->surface)
         gone->surface->Hide(false);
@@ -896,8 +915,19 @@ void DesktopWidgets::OnPhotoReady(LPARAM lp)
     WidgetContent& c = wd->content;
     if (!c.imageKey.empty())
         wd->surface->ForgetImage(c.imageKey);
-    c.photo = read->path;
-    c.image = read->image.Empty() ? nullptr : std::make_shared<const IconImage>(std::move(read->image));
+    if (!read->image.Empty()) {
+        const bool pathChanged = c.photo != read->path;
+        c.photo = read->path;
+        c.image = std::make_shared<const IconImage>(std::move(read->image));
+        photoRetries_.erase(wd);
+        if (pathChanged)
+            SaveSoon();
+    } else {
+        c.image = nullptr;
+        unsigned& retries = photoRetries_[wd];
+        if (retries < 4)
+            ++retries;
+    }
     c.imageKey = L"photo:" + std::to_wstring(read->gen);
     wd->photoAt = GetTickCount64();
     wd->surface->Invalidate();
@@ -1002,8 +1032,14 @@ void DesktopWidgets::Tick()
         if (w->kind == WidgetKind::Clock || (minute && WidgetNeedsMinuteRefresh(w->kind)) || (sample && w->kind == WidgetKind::System) ||
             (sampleNetwork && w->kind == WidgetKind::Network) || (playing && w->kind == WidgetKind::Music))
             w->surface->Invalidate();
-        if (w->kind == WidgetKind::Photos && w->photoAt && w->content.photoMinutes > 0 && now - w->photoAt > ULONGLONG(w->content.photoMinutes) * 60 * 1000)
-            LoadPhoto(*w, true);
+        if (w->kind == WidgetKind::Photos && w->photoAt) {
+            const auto retryIt = photoRetries_.find(w.get());
+            const unsigned retries = retryIt != photoRetries_.end() ? retryIt->second : 0;
+            if (!w->content.image && retries > 0 && retries <= 3 && now - w->photoAt >= 5000)
+                LoadPhoto(*w, false);
+            else if (w->content.photoMinutes > 0 && now - w->photoAt > ULONGLONG(w->content.photoMinutes) * 60 * 1000)
+                LoadPhoto(*w, true);
+        }
     }
 }
 

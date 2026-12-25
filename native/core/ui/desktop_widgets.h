@@ -26,6 +26,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace atrium {
@@ -93,6 +94,8 @@ WidgetContent CopyWidgetContent(const WidgetContent& src);
 bool ParseWidgetLayoutJson(const std::wstring& text, const std::wstring& desktopDisplayId, WidgetLayoutData& out);
 std::wstring SerializeWidgetLayoutJson(const WidgetLayoutData& data);
 bool RebindWidgetDisplays(std::vector<WidgetRecord>& widgets, const std::vector<WidgetDisplay>& displays, std::vector<BYTE> (*identity)(const std::wstring&));
+bool RebindWidgetDisplays(std::vector<WidgetRecord>& widgets, std::vector<std::wstring>& seededDisplays, const std::vector<WidgetDisplay>& displays,
+                          std::vector<BYTE> (*identity)(const std::wstring&), std::vector<std::pair<std::wstring, std::wstring>>* outRebound = nullptr);
 bool SeedMissingWidgetDisplays(std::vector<WidgetRecord>& widgets, std::vector<std::wstring>& seededDisplays, const std::vector<WidgetDisplay>& displays,
                                const std::wstring& desktopDisplayId, bool allDisplays);
 WidgetDropTarget ResolveWidgetDropTarget(const std::vector<WidgetDisplay>& activeDisplays, const std::wstring& sourceDisplay, int sourceCol, int sourceRow,
@@ -300,6 +303,7 @@ private:
     HANDLE gpuQuit_ = nullptr; // the graphics load, read off the UI thread while a system widget shows it
     std::thread gpuThread_;
     unsigned photoGen_ = 0;
+    std::unordered_map<const Widget*, unsigned> photoRetries_;
     std::mutex photoMu_;
     std::condition_variable photoCv_;
     std::deque<PhotoJob> photoJobs_;

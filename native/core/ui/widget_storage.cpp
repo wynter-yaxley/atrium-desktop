@@ -17,8 +17,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <random>
 
 namespace json = winrt::Windows::Data::Json;
 
@@ -192,6 +190,9 @@ WidgetContent ParseWidgetContent(const json::JsonObject& e)
     WidgetContent content;
     ReadOptions(e, content);
     content.id = e.GetNamedString(L"id", L"");
+    content.photo = e.GetNamedString(L"photo", L"");
+    if (content.photo.size() >= 32768)
+        content.photo.clear();
     content.text = ClampText(std::wstring(e.GetNamedString(L"text", L"")), kMaxNoteText);
     content.items = ParseReminderItems(e);
     if (e.HasKey(L"pins") && e.GetNamedValue(L"pins").ValueType() == json::JsonValueType::Array)
@@ -272,6 +273,8 @@ json::JsonObject SerializeWidget(WidgetKind kind, WidgetSize size, int col, int 
     }
     if (kind == WidgetKind::Photos && !c.folder.empty())
         e.SetNamedValue(L"folder", json::JsonValue::CreateStringValue(c.folder));
+    if (kind == WidgetKind::Photos && !c.photo.empty())
+        e.SetNamedValue(L"photo", json::JsonValue::CreateStringValue(c.photo));
     if (!c.cities.empty()) {
         json::JsonArray cities;
         for (const std::wstring& city : c.cities)
@@ -312,7 +315,7 @@ void ListPhotos(const std::wstring& dir, std::vector<std::wstring>& out, int dep
             continue;
         std::wstring ext = name.substr(dot);
         std::ranges::transform(ext, ext.begin(), ::towlower);
-        static constexpr const wchar_t* kExts[] = {L".jpg", L".jpeg", L".png", L".bmp", L".gif", L".webp", L".heic", L".tif", L".tiff"};
+        static constexpr const wchar_t* kExts[] = {L".jpg", L".jpeg", L".jfif", L".png", L".bmp", L".gif", L".webp", L".heic", L".avif", L".tif", L".tiff"};
         if (std::ranges::find(kExts, ext) != std::end(kExts))
             out.push_back(dir + L"\\" + name);
     } while (out.size() < 5000 && FindNextFileW(h, &fd));
@@ -349,10 +352,10 @@ IconImage ReadPhoto(const std::wstring& path, UINT w, UINT h)
             src = rot;
     }
     UINT sw = 0, sh = 0;
-    if (FAILED(src->GetSize(&sw, &sh)) || !sw || !sh)
+    if (!w || !h || FAILED(src->GetSize(&sw, &sh)) || !sw || !sh)
         return out;
     double k = std::max(double(w) / sw, double(h) / sh);
-    UINT cw = std::min(sw, UINT(std::lround(w / k))), ch = std::min(sh, UINT(std::lround(h / k)));
+    UINT cw = std::clamp<UINT>(UINT(std::lround(w / k)), 1u, sw), ch = std::clamp<UINT>(UINT(std::lround(h / k)), 1u, sh);
     WICRect crop{INT((sw - cw) / 2), INT((sh - ch) / 2), INT(cw), INT(ch)};
     winrt::com_ptr<IWICBitmapClipper> clip;
     winrt::com_ptr<IWICBitmapScaler> scale;
@@ -512,6 +515,7 @@ WidgetContent CopyWidgetContent(const WidgetContent& src)
     dst.text = src.text;
     dst.items = src.items;
     dst.folder = src.folder;
+    dst.photo = src.photo;
     dst.cities = src.cities;
     dst.pins = src.pins;
     dst.hidden = src.hidden;
@@ -577,37 +581,51 @@ std::wstring SerializeWidgetLayoutJson(const WidgetLayoutData& data)
     return std::wstring(o.Stringify());
 }
 
+bool RebindWidgetDisplays(std::vector<WidgetRecord>& widgets, std::vector<std::wstring>& seededDisplays, const std::vector<WidgetDisplay>& displays,
+                          std::vector<BYTE> (*identity)(const std::wstring&), std::vector<std::pair<std::wstring, std::wstring>>* outRebound)
+{
+    std::vector<std::wstring> savedIds;
+    savedIds.reserve(widgets.size());
+    for (const auto& w : widgets)
+        savedIds.push_back(w.display);
+    std::vector<std::wstring> onlineIds;
+    onlineIds.reserve(displays.size());
+    for (const auto& d : displays)
+        onlineIds.push_back(d.id);
+
+    const auto rebound = PlanDisplayIdRebinds(savedIds, onlineIds, identity);
+    if (rebound.empty())
+        return false;
+    for (const auto& [oldId, newId] : rebound) {
+        for (auto& w : widgets)
+            if (w.display == oldId)
+                w.display = newId;
+        bool hasNew = std::ranges::find(seededDisplays, newId) != seededDisplays.end();
+        for (auto it = seededDisplays.begin(); it != seededDisplays.end();) {
+            if (*it == oldId) {
+                if (hasNew) {
+                    it = seededDisplays.erase(it);
+                } else {
+                    *it = newId;
+                    hasNew = true;
+                    ++it;
+                }
+            } else {
+                ++it;
+            }
+        }
+        if (!hasNew)
+            AddUniqueDisplay(seededDisplays, newId);
+        if (outRebound)
+            outRebound->emplace_back(oldId, newId);
+    }
+    return true;
+}
+
 bool RebindWidgetDisplays(std::vector<WidgetRecord>& widgets, const std::vector<WidgetDisplay>& displays, std::vector<BYTE> (*identity)(const std::wstring&))
 {
-    std::vector<std::wstring> offline;
-    for (const auto& w : widgets)
-        if (std::ranges::find(displays, w.display, &WidgetDisplay::id) == displays.end())
-            AddUniqueDisplay(offline, w.display);
-    auto occupied = [&](const WidgetDisplay& d) { return std::ranges::find(widgets, d.id, &WidgetRecord::display) != widgets.end(); };
-    if (offline.empty() || std::ranges::all_of(displays, occupied))
-        return false;
-
-    // A path can change with the connector. Only move a whole layout on a one-to-one
-    // match, counting even occupied online displays when checking for ambiguity.
-    std::map<std::vector<BYTE>, std::vector<std::wstring>> saved, online;
-    for (const auto& id : offline)
-        saved[identity(id)].push_back(id);
-    for (const auto& d : displays)
-        online[identity(d.id)].push_back(d.id);
-    bool changed = false;
-    for (const auto& [key, sources] : saved) {
-        const auto target = online.find(key);
-        if (key.empty() || sources.size() != 1 || target == online.end() || target->second.size() != 1)
-            continue;
-        const auto& id = target->second.front();
-        if (std::ranges::find(widgets, id, &WidgetRecord::display) != widgets.end())
-            continue;
-        for (auto& w : widgets)
-            if (w.display == sources.front())
-                w.display = id;
-        changed = true;
-    }
-    return changed;
+    std::vector<std::wstring> unusedSeeded;
+    return RebindWidgetDisplays(widgets, unusedSeeded, displays, identity, nullptr);
 }
 
 bool SeedMissingWidgetDisplays(std::vector<WidgetRecord>& widgets, std::vector<std::wstring>& seededDisplays, const std::vector<WidgetDisplay>& displays,
@@ -857,15 +875,17 @@ void DesktopWidgets::LoadDefaults()
 
 bool DesktopWidgets::SeedActiveDisplays()
 {
-    if (!allDisplays_)
-        return false;
     std::vector<WidgetRecord> records;
     records.reserve(widgets_.size());
     for (const auto& w : widgets_)
         records.push_back({w->kind, w->size, w->savedCol, w->savedRow, w->display, CopyWidgetContent(w->content)});
     const size_t before = records.size();
-    const bool rebound = RebindWidgetDisplays(records, displays_, MonitorIdentity);
-    if (!SeedMissingWidgetDisplays(records, seededDisplays_, displays_, desktopDisplayId_, allDisplays_) && !rebound)
+    std::vector<std::pair<std::wstring, std::wstring>> reboundPairs;
+    const bool rebound = RebindWidgetDisplays(records, seededDisplays_, displays_, MonitorIdentity, &reboundPairs);
+    for (const auto& [oldId, newId] : reboundPairs)
+        Log(L"widgets: display path rebound %s -> %s", oldId.c_str(), newId.c_str());
+    const bool seeded = allDisplays_ && SeedMissingWidgetDisplays(records, seededDisplays_, displays_, desktopDisplayId_, allDisplays_);
+    if (!seeded && !rebound)
         return false;
     if (rebound)
         for (size_t i = 0; i < before; ++i)
@@ -880,6 +900,7 @@ void DesktopWidgets::Load()
     EnsureDisplays();
     widgets_.clear();
     seededDisplays_.clear();
+    photoRetries_.clear();
     std::wstring text = ReadTextFile(LayoutPath());
     bool read = false;
     if (!text.empty()) {
@@ -927,6 +948,8 @@ void DesktopWidgets::PickFolder(Widget& w)
         return;
     if (Has(wp)) { // the dialog ran its own message loop
         wp->content.folder = path;
+        wp->content.photo.clear();
+        photoRetries_.erase(wp);
         Save();
         LoadPhoto(*wp, true);
         Log(L"widgets: photos from a chosen folder");
@@ -939,6 +962,8 @@ void DesktopWidgets::LoadPhoto(Widget& w, bool another)
 {
     if (!w.surface)
         return;
+    if (another)
+        photoRetries_.erase(&w);
     const float s = ScaleFor(w.display);
     UINT pw = UINT(std::lround(WidgetWidth(w.size) * s)), ph = UINT(std::lround(WidgetHeight(w.size) * s));
     unsigned gen = w.photoGen = ++photoGen_;
@@ -956,7 +981,6 @@ void DesktopWidgets::LoadPhoto(Widget& w, bool another)
 void DesktopWidgets::PhotoWorker()
 {
     const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
-    std::mt19937 rng{std::random_device{}()};
     for (PhotoJob job;;) {
         {
             std::unique_lock g(photoMu_);
@@ -966,16 +990,41 @@ void DesktopWidgets::PhotoWorker()
             job = std::move(photoJobs_.front());
             photoJobs_.pop_front();
         }
-        std::wstring path = job.current;
-        if (job.another || path.empty()) {
-            std::vector<std::wstring> all;
-            ListPhotos(job.folder, all);
-            if (all.size() > 1)
-                std::erase(all, job.current);
-            path = all.empty() ? L"" : all[std::uniform_int_distribution<size_t>(0, all.size() - 1)(rng)];
+        if (!job.another && !job.current.empty()) {
+            if (IconImage img = ReadPhoto(job.current, job.pw, job.ph); !img.Empty()) {
+                PostOwned(job.host, WM_WIDGET_PHOTO, 0, std::make_unique<PhotoRead>(PhotoRead{job.widget, job.gen, job.current, std::move(img)}));
+                continue;
+            }
         }
-        auto img = path.empty() ? IconImage{} : ReadPhoto(path, job.pw, job.ph);
-        PostOwned(job.host, WM_WIDGET_PHOTO, 0, std::make_unique<PhotoRead>(PhotoRead{job.widget, job.gen, path, std::move(img)}));
+        std::vector<std::wstring> all;
+        if (!job.folder.empty())
+            ListPhotos(job.folder, all);
+        std::ranges::sort(
+            all, [](const std::wstring& a, const std::wstring& b) { return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN; });
+        std::wstring chosen;
+        IconImage img;
+        if (!all.empty()) {
+            size_t start = 0;
+            size_t count = all.size();
+            if (!job.current.empty()) {
+                const auto it = std::ranges::find_if(
+                    all, [&](const std::wstring& p) { return CompareStringOrdinal(p.c_str(), -1, job.current.c_str(), -1, TRUE) == CSTR_EQUAL; });
+                if (it != all.end()) {
+                    const size_t idx = size_t(it - all.begin());
+                    start = (idx + 1) % all.size();
+                    count = job.another ? all.size() : all.size() - 1;
+                }
+            }
+            for (size_t i = 0; i < count; ++i) {
+                const std::wstring& candidate = all[(start + i) % all.size()];
+                if (IconImage decoded = ReadPhoto(candidate, job.pw, job.ph); !decoded.Empty()) {
+                    chosen = candidate;
+                    img = std::move(decoded);
+                    break;
+                }
+            }
+        }
+        PostOwned(job.host, WM_WIDGET_PHOTO, 0, std::make_unique<PhotoRead>(PhotoRead{job.widget, job.gen, std::move(chosen), std::move(img)}));
     }
     if (com)
         CoUninitialize();

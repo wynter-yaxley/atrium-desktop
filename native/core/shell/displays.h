@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace atrium {
@@ -27,6 +28,14 @@ struct DisplayInfo {
 std::vector<DisplayInfo> ConnectedDisplays();
 // Also works for disconnected monitor interfaces still registered with Windows.
 std::vector<BYTE> MonitorIdentity(const std::wstring& interfacePath);
+// Extracts the uppercased PnP monitor hardware ID segment between DISPLAY# (or DISPLAY\) and the next # (or \).
+// Returns empty when `interfacePath` is not a valid DISPLAY#<HWID># device path or is DEFAULT_MONITOR.
+std::wstring MonitorHardwareId(std::wstring_view interfacePath);
+// Two-tier 1-to-1 display-ID rebind planner returning {oldId, newId} pairs:
+// Tier 1 matches unique non-empty MonitorIdentity (EDID with serial);
+// Tier 2 falls back to unique MonitorHardwareId for zero-serial/MUX-switched paths unless distinct non-empty EDIDs conflict.
+std::vector<std::pair<std::wstring, std::wstring>> PlanDisplayIdRebinds(const std::vector<std::wstring>& savedIds, const std::vector<std::wstring>& onlineIds,
+                                                                        const std::function<std::vector<BYTE>(const std::wstring&)>& identity);
 // Empty or disconnected ID temporarily uses the primary display; the saved ID is retained.
 HMONITOR ResolveDisplay(const std::vector<DisplayInfo>& displays, const std::wstring& id);
 // No decision for other screens or empty frames; the first app on this screen decides.

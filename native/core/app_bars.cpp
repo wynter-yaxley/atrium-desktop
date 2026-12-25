@@ -479,6 +479,8 @@ void ApplyEffectiveSettings(Settings s, bool refreshDisplays)
     const bool badgesChanged = g_app.displaySettings.barBadges != s.barBadges;
     const bool iconPackChanged = g_app.displaySettings.iconPack != s.iconPack;
     const bool combineChanged = g_app.displaySettings.barCombine != s.barCombine;
+    if (refreshDisplays)
+        RebindDisplaySetupIfNeeded(&s, true);
     g_app.displaySettings = s;
     Theme::SetGlass(s.tint, s.transparency);
     const float radius = float(std::clamp(s.cornerRadius, 8.0, std::max(8.0, s.height / 2)));
@@ -1140,6 +1142,23 @@ void SyncDesktopDropBars()
             bars.push_back({bar.DropBarId(), r, true});
     });
     g_app.desktopAgent->SyncDropBars(bars);
+}
+
+bool RebindDisplaySetupIfNeeded(Settings* targetSettings, bool refreshDisplays)
+{
+    Settings& target = targetSettings ? *targetSettings : g_app.displaySettings;
+    const auto& displays = CachedDisplays(refreshDisplays);
+    std::vector<std::pair<std::wstring, std::wstring>> rebound;
+    if (!RebindDisplaySettings(target, displays, &rebound))
+        return false;
+    for (const auto& [oldId, newId] : rebound)
+        Log(L"core: display setup rebound %s -> %s", oldId.c_str(), newId.c_str());
+    if (&target != &g_app.displaySettings)
+        ApplyDisplayIdRebinds(g_app.displaySettings, rebound);
+    ApplyDisplayIdRebinds(g_app.userSettings, rebound);
+    if (g_app.server)
+        g_app.server->Modify([rebound](Settings& s) { ApplyDisplayIdRebinds(s, rebound); });
+    return true;
 }
 
 void UpdateDesktopMonitor(bool notify)

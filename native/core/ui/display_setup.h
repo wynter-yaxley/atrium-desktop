@@ -10,8 +10,10 @@
 #include "ui/stage_displays.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace atrium {
@@ -132,6 +134,54 @@ inline void ConvertDisplaySettings(Settings& s, const std::vector<DisplayInfo>& 
     s.displays = std::move(converted);
     if (s.dockDisplayMode != L"follow")
         s.dockDisplayMode = L"all";
+}
+
+inline void ApplyDisplayIdRebinds(Settings& s, const std::vector<std::pair<std::wstring, std::wstring>>& rebound)
+{
+    if (!s.displays || rebound.empty())
+        return;
+    for (const auto& [oldId, newId] : rebound) {
+        if (std::ranges::find(*s.displays, newId, &DisplaySetup::id) != s.displays->end())
+            continue;
+        for (DisplaySetup& entry : *s.displays)
+            if (entry.id == oldId)
+                entry.id = newId;
+    }
+}
+
+inline bool RebindDisplaySettings(Settings& s, const std::vector<DisplayInfo>& displays,
+                                  std::vector<std::pair<std::wstring, std::wstring>>* outRebound = nullptr,
+                                  const std::function<std::vector<BYTE>(const std::wstring&)>& identity = MonitorIdentity)
+{
+    if (!s.displays || s.displays->empty() || displays.empty())
+        return false;
+    std::vector<std::wstring> savedIds;
+    savedIds.reserve(s.displays->size());
+    for (const DisplaySetup& entry : *s.displays)
+        savedIds.push_back(entry.id);
+    std::vector<std::wstring> onlineIds;
+    onlineIds.reserve(displays.size());
+    for (const DisplayInfo& d : displays)
+        onlineIds.push_back(d.id);
+    const auto planned = PlanDisplayIdRebinds(savedIds, onlineIds, identity);
+    bool changed = false;
+    for (const auto& [oldId, newId] : planned) {
+        if (std::ranges::find(*s.displays, newId, &DisplaySetup::id) != s.displays->end())
+            continue;
+        bool applied = false;
+        for (DisplaySetup& entry : *s.displays) {
+            if (entry.id == oldId) {
+                entry.id = newId;
+                applied = true;
+            }
+        }
+        if (applied) {
+            changed = true;
+            if (outRebound)
+                outRebound->emplace_back(oldId, newId);
+        }
+    }
+    return changed;
 }
 
 } // namespace atrium

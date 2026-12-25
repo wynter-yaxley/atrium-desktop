@@ -249,6 +249,7 @@ void ConfigureBar(Bar& bar);
 void PublishGlassPanel(const GlassPanel& panel);
 const std::vector<DisplayInfo>& CachedDisplays(bool refresh = false);
 void InvalidateCachedDisplays();
+bool RebindDisplaySetupIfNeeded(Settings* targetSettings = nullptr, bool refreshDisplays = false);
 std::wstring_view StripTaskKeyPid(std::wstring_view key);
 DWORD ParseTaskKeyPid(std::wstring_view key);
 void ToggleIme();

@@ -122,8 +122,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     CreateHostWindow(instance);
 
     Settings settings = LoadSettings();
+    const auto startupDisplays = ConnectedDisplays();
     const bool convertDisplays = !settings.displays;
-    ConvertDisplaySettings(settings, ConnectedDisplays());
+    ConvertDisplaySettings(settings, startupDisplays);
+    std::vector<std::pair<std::wstring, std::wstring>> reboundDisplaysList;
+    const bool reboundDisplays = RebindDisplaySettings(settings, startupDisplays, &reboundDisplaysList);
+    for (const auto& [oldId, newId] : reboundDisplaysList)
+        Log(L"core: display setup rebound %s -> %s", oldId.c_str(), newId.c_str());
     SetLanguage(settings.language);
     std::thread startupThread = StartLogonUpdate(settings);
     if (!settings.pins) {
@@ -136,10 +141,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         Log(L"core: remote-control mode on: Atrium shows in every capture, the glass shows the wallpaper");
 
     InitializeSubsystems(instance, settings);
-    if (convertDisplays)
+    if (convertDisplays || reboundDisplays)
         g_app.server->Modify([&](Settings& s) {
             s.displays = settings.displays;
-            s.dockDisplayMode = settings.dockDisplayMode;
+            if (convertDisplays)
+                s.dockDisplayMode = settings.dockDisplayMode;
         });
     AddTrayIcon();
     UpdateStatus();
