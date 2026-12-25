@@ -62,13 +62,14 @@ std::vector<CatalogApp> Enumerate()
         CoTaskMemFree(s);
         if (auto item2 = item.try_as<IShellItem2>()) {
             app.aumid = PropString(item2.get(), PKEY_AppUserModel_ID);
-            app.target = PropString(item2.get(), PKEY_Link_TargetParsingPath);
+            app.target = CanonicalizeExistingLongPath(PropString(item2.get(), PKEY_Link_TargetParsingPath));
             app.args = PropString(item2.get(), PKEY_Link_Arguments);
         }
         if (!app.name.empty() && !app.id.empty() && !IsCatalogTargetMissing(app.target) && !IsCatalogTargetMissing(app.id))
             apps.push_back(std::move(app));
     }
     SortCatalogApps(apps);
+    DeduplicateCatalogApps(apps);
     return apps;
 }
 
@@ -131,7 +132,7 @@ bool IsCatalogTargetMissing(const std::wstring& path)
 bool AppCatalog::IsLaunchable(const CatalogApp& app)
 {
     const std::wstring id = Fold(app.id), name = Fold(app.name);
-    if (id.starts_with(L"http:") || id.starts_with(L"https:") || id.starts_with(L"::{") || id.starts_with(L"shell:"))
+    if (id.starts_with(L"http:") || id.starts_with(L"https:") || id.starts_with(L"::{") || app.target.starts_with(L"::{") || id.starts_with(L"shell:"))
         return false;
     for (const wchar_t* ext : {L".url", L".txt", L".pdf", L".chm", L".htm", L".html", L".md", L".rtf", L".doc", L".docx", L".website"})
         if (id.ends_with(ext))

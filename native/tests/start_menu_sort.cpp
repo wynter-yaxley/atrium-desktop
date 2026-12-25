@@ -172,4 +172,51 @@ TEST(StartMenuSortTest, LargeMixedSort)
     EXPECT_EQ(IndexOfRow(tiles, rows, L"NonFolderTile"), -1) << "non-folder tiles are excluded from All apps folder rows";
 }
 
+TEST(StartMenuSortTest, AllAppsFiltersUninstallersAndKeepsControlPanel)
+{
+    const std::vector<TestTile> tiles;
+    CatalogApp controlPanel{L"\u63a7\u5236\u9762\u677f", L"::{26EE0668-A00A-44D7-9371-BEB064C98683}", L"", L"", L""};
+    CatalogApp realControlPanel{L"\u63a7\u5236\u9762\u677f", L"Microsoft.Windows.ControlPanel", L"", L"::{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", L""};
+    CatalogApp realExplorer{L"\u6587\u4ef6\u8d44\u6e90\u7ba1\u7406\u5668", L"Microsoft.Windows.Explorer", L"", L"::{52205FD8-5DFB-447D-801A-D0B52F2E83E1}",
+                            L""};
+    CatalogApp realRunDialog{L"\u8fd0\u884c", L"Microsoft.Windows.Shell.RunDialog", L"", L"::{2559A1F3-21D7-11D4-BDAF-00C04F60B9F0}", L""};
+    CatalogApp servicesMsc{L"\u670d\u52a1", L"C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools\\services.lnk", L"",
+                           L"C:\\Windows\\System32\\services.msc", L""};
+    CatalogApp controlPanelSubItem{L"Sound", L"::{26EE0668-A00A-44D7-9371-BEB064C98683}\\0\\sound", L"", L"", L""};
+    controlPanelSubItem.searchOnly = true;
+    const CatalogApp baiduApp{L"\u767e\u5ea6\u7f51\u76d8", L"C:\\Start\\BaiduNetdisk.lnk", L"", L"C:\\Program Files\\Baidu\\BaiduNetdisk.exe", L""};
+    const CatalogApp baiduUninstaller{L"\u5378\u8f7d\u767e\u5ea6\u7f51\u76d8", L"C:\\Start\\uninst.lnk", L"", L"C:\\Program Files\\Baidu\\uninst.exe", L""};
+    const CatalogApp englishUninstaller{L"Uninstall Foo", L"C:\\Start\\UninstallFoo.lnk", L"", L"C:\\Program Files\\Foo\\foo.exe", L""};
+    const CatalogApp webShortcut{L"Project Site", L"https://example.com", L"", L"", L""};
+    const CatalogApp docShortcut{L"User Guide", L"C:\\Start\\Guide.pdf", L"", L"C:\\Docs\\Guide.pdf", L""};
+    const CatalogApp helpShortcut{L"Foo Help", L"C:\\Start\\FooHelp.lnk", L"", L"C:\\Program Files\\Foo\\foo.exe", L""};
+
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(controlPanel)) << "Control Panel (::{...}) must stay in All apps";
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(realControlPanel)) << "real AppsFolder Control Panel (target=::{...}) must stay in All apps";
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(realExplorer)) << "real AppsFolder File Explorer (target=::{...}) must stay in All apps";
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(realRunDialog)) << "real AppsFolder Run dialog (target=::{...}) must stay in All apps";
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(servicesMsc)) << ".msc system tools must stay in All apps";
+    EXPECT_FALSE(AppCatalog::IsLaunchable(realControlPanel)) << "Launchpad keeps excluding ::{...} target entries to avoid duplicate Control Panel";
+    EXPECT_TRUE(IsStartMenuAllAppsEntry(baiduApp)) << "ordinary desktop app stays in All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(controlPanelSubItem)) << "search-only Control Panel item stays out of All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(baiduUninstaller)) << "Chinese uninstaller must be filtered from All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(englishUninstaller)) << "English uninstaller must be filtered from All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(webShortcut)) << "web shortcut must be filtered from All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(docShortcut)) << "document shortcut must be filtered from All apps";
+    EXPECT_FALSE(IsStartMenuAllAppsEntry(helpShortcut)) << "help shortcut must be filtered from All apps";
+
+    const std::vector<CatalogApp> apps = {controlPanel,       controlPanelSubItem, baiduApp,    baiduUninstaller,
+                                          englishUninstaller, webShortcut,         docShortcut, helpShortcut};
+    const std::vector<TestRow> rows = BuildStartMenuAllAppsRows<TestRow>(tiles, apps, [](const std::wstring&) { return false; });
+
+    EXPECT_GE(IndexOfRow(tiles, rows, controlPanel.name, -1, controlPanel.id), 0) << "Control Panel appears in All apps rows";
+    EXPECT_GE(IndexOfRow(tiles, rows, baiduApp.name, -1, baiduApp.id), 0) << "ordinary app appears in All apps rows";
+    EXPECT_EQ(IndexOfRow(tiles, rows, baiduUninstaller.name), -1) << "uninstaller does not appear in All apps rows";
+    EXPECT_EQ(IndexOfRow(tiles, rows, englishUninstaller.name), -1);
+    EXPECT_EQ(IndexOfRow(tiles, rows, webShortcut.name), -1);
+    EXPECT_EQ(IndexOfRow(tiles, rows, docShortcut.name), -1);
+    EXPECT_EQ(IndexOfRow(tiles, rows, helpShortcut.name), -1);
+    EXPECT_EQ(IndexOfRow(tiles, rows, controlPanelSubItem.name), -1);
+}
+
 } // namespace

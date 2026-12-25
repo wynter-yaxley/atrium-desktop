@@ -2,6 +2,7 @@
 #pragma once
 
 #include "shell/app_catalog.h"
+#include "shell/app_catalog_rules.h"
 #include "shell/start_layout.h"
 
 #include <algorithm>
@@ -22,6 +23,15 @@ inline bool CompareStartMenuAppNames(const std::wstring& a, const std::wstring& 
                            nullptr, 0) == CSTR_LESS_THAN;
 }
 
+inline bool IsStartMenuAllAppsEntry(const CatalogApp& app)
+{
+    if (app.searchOnly)
+        return false;
+    if (app.id.starts_with(L"::{") || app.target.starts_with(L"::{"))
+        return !CatalogNameExcluded(FoldCatalogText(app.name)) && !NotAnAppShortcut(app);
+    return AppCatalog::IsLaunchable(app);
+}
+
 template<typename RowT, typename TileT, typename IsHiddenFn>
 std::vector<RowT> BuildStartMenuAllAppsRows(const std::vector<TileT>& tiles, const std::vector<CatalogApp>& apps, IsHiddenFn&& isHidden)
 {
@@ -38,7 +48,7 @@ std::vector<RowT> BuildStartMenuAllAppsRows(const std::vector<TileT>& tiles, con
     for (const CatalogApp& a : apps) {
         if (isHidden(a.id))
             hidden.push_back(a);
-        else if (!a.searchOnly)
+        else if (IsStartMenuAllAppsEntry(a))
             entries.push_back({IndexLetter(a.name), {0, -1, a}});
     }
     auto nameOf = [&](const Entry& e) -> const std::wstring& { return e.row.folder >= 0 ? tiles[size_t(e.row.folder)].name : e.row.app.name; };

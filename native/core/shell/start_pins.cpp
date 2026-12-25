@@ -1,5 +1,6 @@
 #include "shell/windows_build.h"
 #include "shell/app_catalog.h"
+#include "shell/app_catalog_rules.h"
 
 #include "log.h"
 #include "settings.h"
@@ -872,7 +873,11 @@ bool NotAnAppShortcut(const CatalogApp& app)
         return true;
     if (target.empty())
         return false;
-    constexpr const wchar_t* kLaunchExts[] = {L".exe", L".bat", L".cmd", L".com", L".jar", L".appref-ms"};
+    if (!IsCatalogFilesystemPath(app.target)) {
+        const std::wstring foldedTarget = Fold(app.target);
+        return foldedTarget.starts_with(L"http:") || foldedTarget.starts_with(L"https:");
+    }
+    constexpr const wchar_t* kLaunchExts[] = {L".exe", L".bat", L".cmd", L".com", L".jar", L".msc", L".appref-ms"};
     return std::ranges::none_of(kLaunchExts, [&](const wchar_t* ext) { return target.ends_with(ext); });
 }
 

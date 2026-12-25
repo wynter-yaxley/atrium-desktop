@@ -253,6 +253,7 @@ void ReadShortcutEntry(const std::wstring& link, std::wstring& expandedTarget, s
     if (NeedsMsiFallback(expandedTarget))
         if (std::wstring msi = ResolveMsiShortcutTarget(link); !msi.empty())
             expandedTarget = std::move(msi);
+    expandedTarget = CanonicalizeExistingLongPath(std::move(expandedTarget));
     wchar_t rawArgs[1024] = {};
     if (SUCCEEDED(shell->GetArguments(rawArgs, static_cast<int>(std::size(rawArgs)))))
         args = rawArgs;
