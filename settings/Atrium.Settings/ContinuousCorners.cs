@@ -101,6 +101,8 @@ public sealed partial class ContinuousCorners : DependencyObject
 
     internal static Brush? Original(FrameworkElement element) => States.TryGetValue(element, out var state)
         ? state.Background : State.GetBackground(element);
+    // Share the rendered G3 fill. The caller owns only its brush, not the surface.
+    internal static CompositionSurfaceBrush? CreateShadowMask(Brush? fill) => (fill as AnalyticBrush)?.CreateSurfaceBrush();
     internal static double RadiusOf(FrameworkElement element) => States.TryGetValue(element, out var state) ? state.Corner : State.Radius(element);
     // Acquiring a handout visual conflicts with XAML Translation/Scale and their
     // transitions. These brushes only need the compositor; the connected root
@@ -490,10 +492,16 @@ public sealed partial class ContinuousCorners : DependencyObject
                 _raster.Brush = _mask;
                 _rasterSurface = _compositor.CreateVisualSurface();
                 _rasterSurface.SourceVisual = _raster;
-                var surfaceBrush = _compositor.CreateSurfaceBrush(_rasterSurface);
-                surfaceBrush.Stretch = CompositionStretch.Fill;
-                CompositionBrush = surfaceBrush;
+                CompositionBrush = CreateSurfaceBrush();
             }
+        }
+
+        internal CompositionSurfaceBrush? CreateSurfaceBrush()
+        {
+            if (IsDisposed || _rasterSurface == null) return null;
+            var brush = _compositor.CreateSurfaceBrush(_rasterSurface);
+            brush.Stretch = CompositionStretch.Fill;
+            return brush;
         }
 
         internal void Update(double radius, double stroke, Brush? next, TimeSpan transition, double? width = null, double? height = null)
@@ -559,12 +567,7 @@ public sealed partial class ContinuousCorners : DependencyObject
         protected override void OnConnected()
         {
             base.OnConnected();
-            if (!IsDisposed && _rasterSurface != null && CompositionBrush == null)
-            {
-                var surfaceBrush = _compositor.CreateSurfaceBrush(_rasterSurface);
-                surfaceBrush.Stretch = CompositionStretch.Fill;
-                CompositionBrush = surfaceBrush;
-            }
+            CompositionBrush ??= CreateSurfaceBrush();
         }
 
         protected override void OnDisconnected()

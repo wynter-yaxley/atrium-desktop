@@ -1,8 +1,10 @@
 using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 
 namespace Atrium.Settings;
@@ -11,14 +13,16 @@ namespace Atrium.Settings;
 public sealed partial class BannerBar : UserControl
 {
     private readonly DispatcherTimer _dismiss;
+    private SpriteVisual? _shadowVisual;
     private bool _open, _hovered;
     private int _animGen;
 
     public BannerBar()
     {
         InitializeComponent();
-        Card.Shadow = new ThemeShadow();
-        Card.Translation = new Vector3(0, 0, 8);
+        // ContinuousCorners installs the fill once layout gives the banner its size.
+        Card.RegisterPropertyChangedCallback(Border.BackgroundProperty, (_, _) => AttachShadow());
+        Unloaded += (_, _) => ReleaseShadow();
         _dismiss = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Design.ControlBannerDismiss) };
         _dismiss.Tick += (_, _) =>
         {
@@ -26,6 +30,36 @@ public sealed partial class BannerBar : UserControl
             if (!_hovered) IsOpen = false;
         };
         Loaded += (_, _) => Loc.Localize(this);
+    }
+
+    private void AttachShadow()
+    {
+        if (_shadowVisual != null || ContinuousCorners.CreateShadowMask(Card.Background) is not { } mask) return;
+        const float Elevation = 8;
+        var compositor = mask.Compositor;
+        var shadow = compositor.CreateDropShadow();
+        shadow.Mask = mask;
+        shadow.Color = Colors.Black;
+        shadow.Opacity = 0.18f;
+        shadow.BlurRadius = Elevation;
+        shadow.Offset = new Vector3(0, 0.16f * Elevation, 0);
+        _shadowVisual = compositor.CreateSpriteVisual();
+        _shadowVisual.RelativeSizeAdjustment = Vector2.One;
+        _shadowVisual.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(ShadowHost, _shadowVisual);
+    }
+
+    private void ReleaseShadow()
+    {
+        if (IsLoaded || _shadowVisual == null) return;
+        ElementCompositionPreview.SetElementChildVisual(ShadowHost, null);
+        if (_shadowVisual.Shadow is DropShadow shadow)
+        {
+            shadow.Mask?.Dispose();
+            shadow.Dispose();
+        }
+        _shadowVisual.Dispose();
+        _shadowVisual = null;
     }
 
     public InfoBarSeverity Severity
@@ -91,7 +125,7 @@ public sealed partial class BannerBar : UserControl
         int gen = ++_animGen;
         _dismiss.Stop();
         ApplySeverity();
-        Card.Visibility = Visibility.Visible;
+        BannerRoot.Visibility = Visibility.Visible;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var dur = new Duration(TimeSpan.FromMilliseconds(240));
@@ -103,7 +137,7 @@ public sealed partial class BannerBar : UserControl
         sb.Children.Add(drop);
 
         var fade = new DoubleAnimation { From = 0, To = 1, Duration = dur, EasingFunction = ease };
-        Storyboard.SetTarget(fade, Card);
+        Storyboard.SetTarget(fade, BannerRoot);
         Storyboard.SetTargetProperty(fade, "Opacity");
         sb.Children.Add(fade);
         sb.Begin();
@@ -120,12 +154,12 @@ public sealed partial class BannerBar : UserControl
 
         var sb = new Storyboard();
         var fade = new DoubleAnimation { To = 0, Duration = new Duration(TimeSpan.FromMilliseconds(160)) };
-        Storyboard.SetTarget(fade, Card);
+        Storyboard.SetTarget(fade, BannerRoot);
         Storyboard.SetTargetProperty(fade, "Opacity");
         sb.Children.Add(fade);
         sb.Completed += (_, _) =>
         {
-            if (gen == _animGen && !_open) Card.Visibility = Visibility.Collapsed;
+            if (gen == _animGen && !_open) BannerRoot.Visibility = Visibility.Collapsed;
         };
         sb.Begin();
     }
