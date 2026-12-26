@@ -137,6 +137,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
     g_app.capturable = launch.debugCapturable;
     SetRemoteVisible(settings.remoteVisible);
+    SetWallpaperEngineCompat(settings.wallpaperEngineCompat);
     if (settings.remoteVisible)
         Log(L"core: remote-control mode on: Atrium shows in every capture, the glass shows the wallpaper");
 

@@ -178,6 +178,7 @@
     "hideBanners": {"type": "bool", "default": false},
     "winKeyStart": {"type": "bool", "default": false},
     "remoteVisible": {"type": "bool", "default": false},
+    "wallpaperEngineCompat": {"type": "bool", "default": true},
     "remoteAuto": {"type": "bool", "default": true},
     "pauseDuringGames": {"type": "bool", "default": false},
     "winNumbers": {"type": "bool", "default": false},

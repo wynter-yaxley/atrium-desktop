@@ -53,6 +53,7 @@ public sealed partial class SystemPage : UserControl
         WinNumbersSwitch.IsOn = s.WinNumbers;
         (s.RemoteVisible ? RemoteAlways : s.RemoteAuto ? RemoteAuto : RemoteOff).IsChecked = true;
         RefreshRemoteNote(s.TrayHost);
+        WallpaperEngineCompatSwitch.IsOn = s.WallpaperEngineCompat;
         PauseDuringGamesSwitch.IsOn = s.PauseDuringGames;
         StartupSwitch.IsOn = s.StartOnLogin;
         UpdateStartupMethodState(s);
@@ -119,6 +120,7 @@ public sealed partial class SystemPage : UserControl
     private void OnHideBannersToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideBanners = HideBannersSwitch.IsOn);
     private void OnWinKeyToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinKeyStart = WinKeySwitch.IsOn);
     private void OnWinNumbersToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinNumbers = WinNumbersSwitch.IsOn);
+    private void OnWallpaperEngineCompatToggled(object sender, RoutedEventArgs e) => Apply(s => s.WallpaperEngineCompat = WallpaperEngineCompatSwitch.IsOn);
     private void OnModeRowSizeChanged(object sender, SizeChangedEventArgs e)
     {
         bool stacked = e.NewSize.Width < 440;

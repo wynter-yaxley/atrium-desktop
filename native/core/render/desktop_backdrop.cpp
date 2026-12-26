@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <unordered_map>
 #include <utility>
@@ -226,6 +227,8 @@ void DesktopBackdrop::SetPaused(bool paused)
     } else {
         retryMs_ = 0;
         targetCheckMs_ = 0;
+        failedWorker_ = nullptr;
+        failedWorkerUntilMs_ = 0;
     }
 }
 
@@ -235,7 +238,7 @@ bool DesktopBackdrop::Pending() const
         return false;
     if (mode_ == L"wallpaper")
         return !texture_;
-    return starting_ != nullptr || !session_ || !texture_;
+    return starting_ != nullptr || (!session_ && !gdiDesktop_) || !texture_;
 }
 
 void DesktopBackdrop::Update(const std::wstring& mode)
@@ -281,6 +284,13 @@ void DesktopBackdrop::UpdateDesktopMode()
         lastLoggedFail_ = {};
     }
     CheckCaptureTarget();
+    const bool gdiEnabled = WallpaperEngineCompat();
+    if (gdiDesktop_ && !gdiEnabled) {
+        Log(L"render: Wallpaper Engine live capture fallback off; widgets use the wallpaper");
+        StopWallpaper();
+    }
+    if (!session_ && gdiEnabled && failedWorker_ && ClockMs() < failedWorkerUntilMs_)
+        StartGdiCapture(failedWorker_); // also picks up a switch turned on after WGC already failed
     if (!session_ && (starting_ || ClockMs() >= retryMs_)) {
         const bool wasStarting = starting_ != nullptr;
         if (StartCapture()) {
@@ -292,6 +302,8 @@ void DesktopBackdrop::UpdateDesktopMode()
                 StartWallpaper(); // meanwhile, the wallpaper files
         }
     }
+    if (!session_ && !gdiDesktop_ && !starting_ && !wallpaper_)
+        StartWallpaper();
     if (session_) {
         if (consecutiveProgmanFailures_ != 0 && ClockMs() - captureStartedAtMs_ >= 10000.0)
             consecutiveProgmanFailures_ = 0;
@@ -354,18 +366,25 @@ DesktopBackdrop::Starting::~Starting()
 
 void DesktopBackdrop::CheckCaptureTarget()
 {
-    if (!session_)
+    if (!session_ && !gdiDesktop_)
         return;
     const double now = ClockMs();
     if (now < targetCheckMs_)
         return;
     targetCheckMs_ = now + kTargetCheckMs;
-    const HWND skip = now < failedWorkerUntilMs_ ? failedWorker_ : nullptr;
+    const HWND skip = session_ && now < failedWorkerUntilMs_ ? failedWorker_ : nullptr;
     const DesktopBackdropTarget want = ResolveDesktopBackdropTarget(skip);
-    if (!want.hwnd || want.hwnd == desktop_)
+    const HWND current = session_ ? desktop_ : gdiDesktop_;
+    if (!want.hwnd || want.hwnd == current)
         return;
     Log(L"render: widgets' backdrop target changed to %s; switching capture", want.isProgman ? L"Progman" : L"WorkerW");
-    StopCapture();
+    if (session_) {
+        StopCapture();
+    } else {
+        StopWallpaper(); // the live wallpaper was restarted: try WGC and PrintWindow again
+        failedWorker_ = nullptr;
+        failedWorkerUntilMs_ = 0;
+    }
     retryMs_ = 0;
     consecutiveProgmanFailures_ = 0;
     lastLoggedFail_ = {};
@@ -475,6 +494,8 @@ bool DesktopBackdrop::StartCapture()
                 failedWorker_ = start->desktop;
                 failedWorkerUntilMs_ = now + kFailedWorkerBackoffMs;
                 Log(L"render: live-wallpaper WorkerW capture did not start in 5 s; falling back to Progman");
+                if (WallpaperEngineCompat())
+                    StartGdiCapture(start->desktop);
             } else {
                 Log(L"render: the desktop window's capture did not start in 5 s; widgets use the wallpaper");
                 retryMs_ = now + 300000.0; // not every few seconds: it may never start on this system
@@ -493,6 +514,8 @@ bool DesktopBackdrop::StartCapture()
             if (!isDuplicate)
                 Log(L"render: live-wallpaper WorkerW cannot be captured (0x%08X at %s); falling back to Progman", static_cast<unsigned>(start->error),
                     start->failedStep);
+            if (WallpaperEngineCompat())
+                StartGdiCapture(start->desktop); // e.g. Wallpaper Engine: WGC refuses WorkerW, PrintWindow refreshes it
         } else {
             consecutiveProgmanFailures_ = std::min(consecutiveProgmanFailures_ + 1, 100);
             retryMs_ = now + ComputeDesktopBackdropRetryDelayMs(consecutiveProgmanFailures_);

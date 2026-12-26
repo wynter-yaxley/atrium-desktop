@@ -247,6 +247,10 @@ Require(!parsed.TrayHost && !BarSettings.FromJson(parsed.ToJson(), new()).TrayHo
 parsed = BarSettings.FromJson(JsonNode.Parse("""{"remoteVisible":true}""")!.AsObject(), new());
 Require(parsed.RemoteVisible && BarSettings.FromJson(parsed.ToJson(), new()).RemoteVisible && !new BarSettings().SameAs(parsed),
     "Remote-control mode must survive a round trip and mark the settings dirty.");
+parsed = BarSettings.FromJson(JsonNode.Parse("""{"wallpaperEngineCompat":false}""")!.AsObject(), new());
+Require(new BarSettings().WallpaperEngineCompat && !parsed.WallpaperEngineCompat &&
+        !BarSettings.FromJson(parsed.ToJson(), new()).WallpaperEngineCompat && !new BarSettings().SameAs(parsed),
+    "The live-wallpaper capture fallback must default on, survive a round trip and mark the settings dirty.");
 Require(BarSettings.FromJson([], new()).MenuBarMonochrome, "Existing settings keep monochrome app icons.");
 var originalColors = new BarSettings { MenuBarMonochrome = false };
 Require(!originalColors.SameAs(new BarSettings()) && BarSettings.FromJson(originalColors.ToJson(), new()).SameAs(originalColors),

@@ -115,9 +115,12 @@ bool PreferPowerSavingGpu()
 }
 
 std::atomic<bool> g_remoteVisible{false};
+std::atomic<bool> g_wallpaperEngineCompat{true};
 
 void SetRemoteVisible(bool on) { g_remoteVisible = on; }
 bool RemoteVisible() { return g_remoteVisible; }
+void SetWallpaperEngineCompat(bool on) { g_wallpaperEngineCompat = on; }
+bool WallpaperEngineCompat() { return g_wallpaperEngineCompat; }
 
 void SetCaptureExclusion(HWND hwnd, bool visible)
 {
