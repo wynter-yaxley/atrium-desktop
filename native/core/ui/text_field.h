@@ -51,7 +51,7 @@ public:
 
     bool Contains(POINT contentPx) const;
     bool ContainsDip(D2D1_POINT_2F pt) const;
-    void Paint(Canvas& c, const Theme& t, D2D1_RECT_F rect, bool showCaret = true);
+    void Paint(Canvas& c, const Theme& t, D2D1_RECT_F rect, bool showCaret = true, POINT contentOffset = {});
     void PlaceIme();
 
     // Owner forwards window messages (mouse positions in Surface content px).
@@ -84,6 +84,7 @@ private:
     bool PasteClipboard();
 
     Surface& surface_;
+    POINT contentOffset_{}; // px from the surface content to the painted coordinate system
     UINT_PTR caretTimerId_ = 0;
     TextFieldOptions options_;
     TextEditor editor_;

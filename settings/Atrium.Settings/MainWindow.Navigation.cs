@@ -89,11 +89,23 @@ public sealed partial class MainWindow
     {
         if (_page == 8 && index != 8) StopDesignAnimations();
         if (index != MaterialPage) ReturnLent(); // its page shows the stage lent to the material page
-        _page = index;
-        for (int i = 0; i < _mains.Length; i++)
+        if (_page != index)
         {
-            _mains[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
-            if (_sides[i] is { } side) side.Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+            _mains[_page].Visibility = Visibility.Collapsed;
+            if (_sides[_page] is { } previous) previous.Visibility = Visibility.Collapsed;
+        }
+        _page = index;
+        _mains[index].Visibility = Visibility.Visible;
+        if (SideFor(index) is { } side)
+        {
+            LoadExtras();
+            if (side.Parent == null)
+            {
+                if (!_windowLoaded) Loc.Localize(side);
+                InspectorStack.Children.Add(side);
+                ContinuousCorners.Install(side);
+            }
+            side.Visibility = Visibility.Visible;
         }
         PageTitle.Text = PageTitles[index];
         HeroBlock.Visibility = HeroShown(index) ? Visibility.Visible : Visibility.Collapsed;
@@ -140,7 +152,11 @@ public sealed partial class MainWindow
             else RefreshGallery();
             ShowWidgetMap();
         }
-        if (_mains[index] == MainNotify) ShowNotifyPreview(true);
+        if (_mains[index] == MainNotify)
+        {
+            LoadSourceIcons();
+            ShowNotifyPreview(true);
+        }
         if (_mains[index] == MainStatus)
         {
             if (ModuleGallery.Children.Count == 0) BuildModuleGallery();
@@ -159,11 +175,9 @@ public sealed partial class MainWindow
         // one being shown now, so a language switch does not wait for a restart.
         Loc.Localize(_mains[index]);
         if (_sides[index] is { } pageSide) Loc.Localize(pageSide);
-        Loc.Localize(InspectorStack);
-        Loc.Localize(FoldedInspector);
         CenterScroll.ChangeView(null, 0, null, true);
         InspectorScroll.ChangeView(null, 0, null, true);
-        if (HeroShown(index)) UpdateHero();
+        if (index != MaterialPage && HeroShown(index)) UpdateHero();
         if (index == 0) UpdateCustomSwatch();
         AnimateIn(_mains[index]);
         if (_sides[index] is { } shown) AnimateIn(shown);

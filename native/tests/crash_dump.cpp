@@ -12,6 +12,7 @@
 #include <iterator>
 #include <share.h>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -237,14 +238,22 @@ TEST(CrashDumpTest, WriteAndPruneCrashDump)
 
     const std::wstring newName = MakeDumpName(41);
     const atrium::CrashDumpResult result = atrium::WriteCrashDump(dir.path.c_str(), newName.c_str(), GetCurrentThreadId(), &exceptionPointers, 5);
-    EXPECT_TRUE(result.wroteDump && result.error == 0 && result.bytes >= 4) << "WriteCrashDump must write a non-empty minidump";
+    ASSERT_TRUE(result.wroteDump) << "WriteCrashDump failed, error=" << result.error;
+    EXPECT_EQ(result.error, ERROR_SUCCESS);
+    ASSERT_GE(result.bytes, 4U);
 
     const atrium::CrashDumpResult clobber = atrium::WriteCrashDump(dir.path.c_str(), newName.c_str(), GetCurrentThreadId(), &exceptionPointers, 5);
-    EXPECT_TRUE(!clobber.wroteDump && clobber.error == ERROR_FILE_EXISTS) << "WriteCrashDump must refuse to overwrite existing dump";
+    EXPECT_FALSE(clobber.wroteDump);
+    EXPECT_EQ(clobber.error, ERROR_FILE_EXISTS);
 
     const fs::path dumpPath = dir.path / newName;
-    const std::string bytes = ReadBytes(dumpPath);
-    EXPECT_TRUE(bytes.starts_with("MDMP")) << "minidump must start with MDMP header";
+    EXPECT_EQ(fs::file_size(dumpPath), result.bytes);
+    {
+        std::ifstream dump(dumpPath, std::ios::binary);
+        char magic[4]{};
+        ASSERT_TRUE(dump.read(magic, sizeof(magic)));
+        EXPECT_EQ(std::string_view(magic, sizeof(magic)), "MDMP");
+    }
     EXPECT_TRUE(!fs::exists(dir.path / MakeDumpName(36)) && fs::exists(dir.path / MakeDumpName(37)) && fs::exists(dumpPath))
         << "newest 5 crash dumps must remain after new dump";
 

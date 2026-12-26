@@ -4,6 +4,7 @@
 #include "ui/control_center.h"
 #include "ui/genie_minimize.h"
 #include "ui/kit.h"
+#include "ui/start_menu.h"
 #include "ui/surface.h"
 #include "ui/tray_panel.h"
 #include "ui/window_peek.h"
@@ -15,8 +16,17 @@
 #include <winrt/Windows.Foundation.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <vector>
+
+namespace atrium {
+
+struct StartMenuTestAccess {
+    static const kit::TextField& Search(const StartMenu& menu) { return menu.search_; }
+};
+
+} // namespace atrium
 
 using namespace atrium;
 
@@ -77,6 +87,39 @@ void ExpectHiddenWithoutBounds(HWND window)
     EXPECT_EQ(bounds.top, bounds.bottom);
 }
 
+TEST(PanelFixesTest, StartSearchRoutesEditingAndReturnsToTiles)
+{
+    TaskModel tasks(nullptr, [] {});
+    AppCatalog catalog(nullptr, WM_APP + 1);
+    StartMenu menu(GetModuleHandleW(nullptr), tasks, catalog);
+    const auto& field = StartMenuTestAccess::Search(menu);
+    const HWND hwnd = menu.Hwnd();
+    ASSERT_NE(hwnd, nullptr);
+    std::array<BYTE, 256> saved{}, keys{};
+    ASSERT_TRUE(GetKeyboardState(saved.data()));
+    ASSERT_TRUE(SetKeyboardState(keys.data()));
+    SendMessageW(hwnd, WM_CHAR, 'a', 0);
+    SendMessageW(hwnd, WM_CHAR, 'c', 0);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(hwnd, WM_CHAR, 'b', 0);
+    EXPECT_EQ(field.Text(), L"abc");
+    keys[VK_CONTROL] = 0x80;
+    EXPECT_TRUE(SetKeyboardState(keys.data()));
+    SendMessageW(hwnd, WM_KEYDOWN, 'A', 0);
+    keys[VK_CONTROL] = 0;
+    EXPECT_TRUE(SetKeyboardState(keys.data()));
+    SendMessageW(hwnd, WM_CHAR, L'搜', 0);
+    EXPECT_EQ(field.Text(), L"搜");
+    keys[VK_CONTROL] = 0x80;
+    EXPECT_TRUE(SetKeyboardState(keys.data()));
+    SendMessageW(hwnd, WM_KEYDOWN, 'Z', 0);
+    EXPECT_TRUE(SetKeyboardState(saved.data()));
+    EXPECT_EQ(field.Text(), L"abc");
+    SendMessageW(hwnd, WM_CHAR, VK_ESCAPE, 0);
+    EXPECT_TRUE(field.Empty());
+    EXPECT_FALSE(field.Focused());
+}
+
 TEST(PanelFixesTest, CalendarCapsuleDates)
 {
     EXPECT_EQ(CalendarCapsuleDate(2026, 11, 18, 2, 2026, false), L"11月18日 星期三") << "Chinese same-year date";
@@ -109,6 +152,30 @@ TEST(PanelFixesTest, ThumbnailSourceValidation)
     EXPECT_FALSE(ValidThumbnailSource(S_OK, {1280, 0})) << "zero thumbnail source size is rejected";
     EXPECT_FALSE(ValidThumbnailSource(S_OK, {-1, 800})) << "negative thumbnail source size is rejected";
     EXPECT_FALSE(ValidThumbnailSource(E_FAIL, {1280, 800})) << "failed DwmQueryThumbnailSourceSize is rejected";
+}
+
+TEST(PanelFixesTest, PopupGlassSurvivesCommitExhaustion)
+{
+    Surface surface(GetModuleHandleW(nullptr), L"Atrium Glass Allocation Test", false, 0);
+    const RECT box{80, 90, 240, 200};
+    surface.Show(box, false, {}, false);
+    GlassPanel panel{};
+    panel.hwnd = surface.Hwnd();
+    panel.window = box;
+    panel.visible = true;
+    int attempts = 0;
+    auto create = [&](const Gpu&, HWND, int, int, bool) -> std::unique_ptr<GlassRenderer> {
+        ++attempts;
+        winrt::throw_hresult(E_OUTOFMEMORY);
+    };
+    PanelGlassHost host(Gpu::ForWarp(), MonitorFromRect(&box, MONITOR_DEFAULTTONEAREST), nullptr, nullptr, false, false, false, create,
+                        [](bool) { return true; });
+    const Settings settings;
+    EXPECT_EQ(host.Render({panel}, settings, box, 1, nullptr, 1, false).status, PanelGlassHost::StepResult::Ok);
+    EXPECT_TRUE(IsWindowVisible(panel.hwnd));
+    host.Render({}, settings, box, 1, nullptr, 2, false);
+    EXPECT_EQ(host.Render({panel}, settings, box, 1, nullptr, 3, false).status, PanelGlassHost::StepResult::Ok);
+    EXPECT_EQ(attempts, 2);
 }
 
 TEST(PanelFixesTest, BackupKeepInterval)

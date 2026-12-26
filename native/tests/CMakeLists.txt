@@ -107,6 +107,7 @@ endif()
 add_executable(atrium_render_tests
     render/render_test_env.cpp
     render/glass_render_tests.cpp
+    render/lyric_render_tests.cpp
     render/genie_render_tests.cpp
     render/bar_painter_render_tests.cpp)
 target_link_libraries(atrium_render_tests PRIVATE atrium_core_lib GTest::gtest_main)
@@ -267,7 +268,12 @@ gtest_discover_tests(desktop_agent_sched_tests
     EXTRA_ARGS --development --data-dir "${CMAKE_CURRENT_BINARY_DIR}/test_data/desktop_agent_sched"
     PROPERTIES LABELS "integration" TIMEOUT 30 RESOURCE_LOCK desktop_shell)
 
+# Keep the real DbgHelp writer out of the parallel process-launch burst. Its own
+# concurrent-writer assertions still run with the production deadline.
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/atrium_extra_labels.cmake"
+    "if(crash_dump_tests_TESTS)\n"
+    "    set_tests_properties(CrashDumpTest.WriteAndPruneCrashDump PROPERTIES RUN_SERIAL TRUE)\n"
+    "endif()\n"
     "if(atrium_render_tests_LIST)\n"
     "    set_tests_properties(\${atrium_render_tests_LIST} PROPERTIES LABELS \"render;warp\")\n"
     "endif()\n"

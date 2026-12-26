@@ -38,6 +38,7 @@ internal static class IconPackInstaller
             Directory.CreateDirectory(temporary);
             int entries = 0;
             long total = 0;
+            string prefix = Path.GetFullPath(temporary).TrimEnd('\\') + '\\';
             using (var archive = ZipFile.OpenRead(zipPath))
             {
                 foreach (var entry in archive.Entries)
@@ -52,8 +53,9 @@ internal static class IconPackInstaller
                         return IconPackImport.Failed(manifest ? "pack.json is not valid." : "A picture is larger than 8 MiB.");
                     total += entry.Length;
                     if (total > MaxTotalBytes) return IconPackImport.Failed("The icon pack is larger than 64 MiB.");
-                    string target = Path.Combine(temporary, name.Replace('/', '\\'));
-                    if (!IsWithin(target, temporary)) return IconPackImport.Failed("The icon pack contains an unsafe path.");
+                    string target = Path.GetFullPath(Path.Combine(prefix, name));
+                    if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        return IconPackImport.Failed("The icon pack contains an unsafe path.");
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     entry.ExtractToFile(target, overwrite: true);
                 }

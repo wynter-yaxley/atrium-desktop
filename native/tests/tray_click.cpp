@@ -113,6 +113,26 @@ TEST(TrayClickTest, ArtworkAndDispatch)
     EXPECT_EQ(r.outcome, Outcome::Observed) << "classic double response";
 }
 
+TEST(TrayClickTest, OverflowMenuReacquiresOnlyTheOriginalRecord)
+{
+    using atrium::tray_detail::ShouldRetryInOverflow;
+    const ShellSession shell{42, 100, 200};
+    TargetKey request{shell, {}, L"uid:42:200:0", L"launcher.exe", L""};
+    auto sibling = request;
+    sibling.identity = L"uid:42:200:1";
+    const auto initial = ResolveTarget(request, shell, {request, sibling});
+    atrium::tray_detail::Found record;
+    record.recordId = request.identity;
+    EXPECT_TRUE(ShouldRetryInOverflow(Action::Right, Outcome::Unavailable, initial.reason, &record));
+    EXPECT_FALSE(ShouldRetryInOverflow(Action::Right, Outcome::AcceptedUnconfirmed, initial.reason, &record));
+    EXPECT_FALSE(ShouldRetryInOverflow(Action::Right, Outcome::Unavailable, Resolution::Program, &record));
+
+    auto visible = request;
+    visible.runtime = {1, 2};
+    EXPECT_EQ(ResolveTarget(request, shell, {sibling, visible}).index, 1u);
+    EXPECT_EQ(ResolveTarget(request, shell, {sibling}).reason, Resolution::Missing);
+}
+
 TEST(TrayClickTest, TargetResolution)
 {
     const ShellSession shell{42, 100, 200};

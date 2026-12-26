@@ -146,13 +146,11 @@ try {
             return $arg
         }
         if (!$SkipRunningProcessCheck) {
-            $running = @(Get-Process -Name Atrium -ErrorAction SilentlyContinue)
+            # Windows can retain a process entry with no handles or threads after a crash.
+            $running = @(Get-Process -Name Atrium, 'Atrium.Settings' -ErrorAction SilentlyContinue |
+                Where-Object { $_.HandleCount -ne 0 -or $_.Threads.Count -ne 0 })
             if ($running.Count -gt 0) {
-                throw "Atrium is already running (PID: $($running.Id -join ', ')); stop it before -SmokeStart."
-            }
-            $runningSettings = @(Get-Process -Name 'Atrium.Settings' -ErrorAction SilentlyContinue)
-            if ($runningSettings.Count -gt 0) {
-                throw "Atrium.Settings is already running (PID: $($runningSettings.Id -join ', ')); stop it before -SmokeStart."
+                throw "Atrium or Atrium.Settings is already running (PID: $($running.Id -join ', ')); stop it before -SmokeStart."
             }
         }
         if (!('AtriumVerify.NativeHost' -as [type])) {

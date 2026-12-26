@@ -224,25 +224,17 @@ GlassRenderer::GlassRenderer(Gpu gpu, HWND hwnd, int width, int height, bool top
     Check(gpu_.factory->CreateSwapChainForComposition(gpu_.device.get(), &desc, nullptr, swap_.put()));
     auto paced = swap_.as<IDXGISwapChain2>();
     Check(paced->SetMaximumFrameLatency(1));
-    waitable_ = paced->GetFrameLatencyWaitableObject(); // NOLINT(cppcoreguidelines-prefer-member-initializer): made with the swap chain
+    waitable_.attach(paced->GetFrameLatencyWaitableObject());
 
-    try {
-        auto dxgi = gpu_.device.as<IDXGIDevice>();
-        Check(DCompositionCreateDevice(dxgi.get(), IID_PPV_ARGS(dcomp_.put())));
-        Check(dcomp_->CreateTargetForHwnd(hwnd, topmost, target_.put()));
-        Check(dcomp_->CreateVisual(visual_.put()));
-        Check(visual_->SetContent(swap_.get()));
-        Check(target_->SetRoot(visual_.get()));
-        Check(dcomp_->Commit());
+    auto dxgi = gpu_.device.as<IDXGIDevice>();
+    Check(DCompositionCreateDevice(dxgi.get(), IID_PPV_ARGS(dcomp_.put())));
+    Check(dcomp_->CreateTargetForHwnd(hwnd, topmost, target_.put()));
+    Check(dcomp_->CreateVisual(visual_.put()));
+    Check(visual_->SetContent(swap_.get()));
+    Check(target_->SetRoot(visual_.get()));
+    Check(dcomp_->Commit());
 
-        CreateSizeDependent();
-    } catch (const winrt::hresult_error&) {
-        if (waitable_) {
-            CloseHandle(waitable_);
-            waitable_ = nullptr;
-        }
-        throw;
-    }
+    CreateSizeDependent();
 }
 
 GlassRenderer::GlassRenderer(Offscreen, Gpu gpu, int width, int height, bool overlay, bool alignedBackdrop)
@@ -257,19 +249,14 @@ GlassRenderer::GlassRenderer(Offscreen, Gpu gpu, int width, int height, bool ove
     CreateSizeDependent();
 }
 
-GlassRenderer::~GlassRenderer()
-{
-    ForgetContinuousMasks(d2d_.get());
-    if (waitable_)
-        CloseHandle(waitable_);
-}
+GlassRenderer::~GlassRenderer() { ForgetContinuousMasks(d2d_.get()); }
 
 bool GlassRenderer::Ready()
 {
     if (!waitable_)
         return true;
     if (!ready_)
-        ready_ = WaitForSingleObject(waitable_, 0) == WAIT_OBJECT_0;
+        ready_ = WaitForSingleObject(waitable_.get(), 0) == WAIT_OBJECT_0;
     return ready_;
 }
 

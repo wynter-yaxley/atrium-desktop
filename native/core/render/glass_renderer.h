@@ -221,7 +221,7 @@ private:
     // frame of the two lands in the same composition.
     UINT sync_ = 1;
     bool hasBackdrop_ = false;
-    HANDLE waitable_ = nullptr;
+    winrt::handle waitable_;
     bool ready_ = false;
 
     winrt::com_ptr<ID2D1Factory3> d2dFactory_;

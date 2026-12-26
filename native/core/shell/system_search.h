@@ -18,7 +18,8 @@ void MergeSystemSearchApps(std::vector<CatalogApp>& apps, const std::vector<Cata
 LaunchRequest CatalogLaunchRequest(const CatalogApp& app);
 std::wstring SystemSearchIconTarget(const CatalogApp& app);
 std::wstring MainSettingsAliases(std::wstring_view page);
-// A settings page's public ms-settings: URI, or empty when it has none (such a page is not offered).
+inline bool IsSettingsUri(std::wstring_view target) { return target.starts_with(L"ms-settings:") || target.starts_with(L"windowsdefender://"); }
+// A settings page's launch URI, or empty when it has none (such a page is not offered).
 std::wstring SettingsPageUri(std::wstring_view page);
 // Every page given a public URI (kSettingsPages), for system_search_probe's maintenance report.
 std::vector<std::wstring> SettingsPagesWithUri();

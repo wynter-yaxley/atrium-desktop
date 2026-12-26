@@ -202,7 +202,7 @@ LaunchRequest CatalogLaunchRequest(const CatalogApp& app)
     } else if (app.searchOnly && app.id.starts_with(L"system-setting:")) {
         req.target = app.target;
         req.parameters = app.args;
-        req.kind = app.target.starts_with(L"shell:") || app.target.starts_with(L"ms-settings:") ? LaunchTargetKind::Uri : LaunchTargetKind::Executable;
+        req.kind = app.target.starts_with(L"shell:") || IsSettingsUri(app.target) ? LaunchTargetKind::Uri : LaunchTargetKind::Executable;
     } else {
         const CatalogLaunchSpec spec = BuildCatalogLaunchSpec(app);
         req.target = spec.target;
@@ -222,6 +222,8 @@ LaunchRequest CatalogLaunchRequest(const CatalogApp& app)
 
 std::wstring SystemSearchIconTarget(const CatalogApp& app)
 {
+    if (app.target.starts_with(L"windowsdefender://"))
+        return L"shell:AppsFolder\\Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI";
     if (app.target.starts_with(L"ms-settings:"))
         return std::wstring(L"shell:AppsFolder\\") + system_search_detail::kSettingsApp;
     if (!app.aumid.empty())

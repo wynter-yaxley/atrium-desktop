@@ -53,8 +53,7 @@ bool StartMenu::HandleMouseMove(WPARAM w, POINT pt)
 bool StartMenu::HandleLeftDown(POINT pt, POINT content)
 {
     pressed_ = HitAt(pt);
-    if (pressed_ != L"clear")
-        searchFocused_ = pressed_ == L"search";
+    search_.SetFocused(false);
     if (powerOpen_ && pressed_ != L"power" && !pressed_.starts_with(L"pw:"))
         return DismissPowerCard();
     if (naming_ && pressed_ != namingHit_)
@@ -195,7 +194,7 @@ void StartMenu::HandleEscapeKey()
         surface_.Invalidate();
     } else if (folder_ >= 0 && !folderClosing_) {
         CloseFolder();
-    } else if (!query_.empty()) {
+    } else if (!search_.Text().empty()) {
         Activate(L"clear");
     } else if (allApps_) {
         Activate(L"allapps");
@@ -214,7 +213,7 @@ void StartMenu::HandleReturnKey()
     } else if (Listing()) {
         const auto& rows = RowsShown();
         int i = sel_;
-        if (i < 0 && !query_.empty())
+        if (i < 0 && !search_.Text().empty())
             for (int k = 0; k < int(rows.size()) && i < 0; ++k)
                 if (!rows[size_t(k)].letter)
                     i = k;
@@ -235,30 +234,25 @@ bool StartMenu::HandleChar(WPARAM w, LRESULT& result)
         HandleEscapeKey();
     } else if (ch == 13) {
         HandleReturnKey();
-    } else if (ch == 8) {
-        if (!query_.empty()) {
-            query_.pop_back();
-            results_ = Results();
-            if (query_.empty())
-                Restage();
-        }
-        sel_ = -1;
-        scroll_ = scrollTarget_ = 0;
-        surface_.Invalidate();
-    } else if (ch >= 32 && query_.size() < 64) {
-        searchFocused_ = true;
-        CloseFolder();
-        if (query_.empty())
-            Restage();
-        query_ += ch;
-        results_ = Results();
-        sel_ = -1;
-        scroll_ = scrollTarget_ = 0;
-        powerOpen_ = false;
-        surface_.Invalidate();
-        PlaceIme();
+    } else if (ch >= 32) {
+        search_.SetFocused(true);
+        return search_.HandleMessage(WM_CHAR, w, 0, result);
     }
     return true;
+}
+
+void StartMenu::SearchChanged()
+{
+    CloseFolder();
+    powerOpen_ = false;
+    if (results_.empty() || search_.Text().empty())
+        Restage();
+    if (search_.Text().empty())
+        results_.clear();
+    else
+        results_ = Results();
+    sel_ = -1;
+    scroll_ = scrollTarget_ = 0;
 }
 
 } // namespace atrium

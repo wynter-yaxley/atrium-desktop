@@ -27,9 +27,14 @@ public sealed partial class MainWindow
 
     private void RefreshDisplays()
     {
+        _displays = DesktopDisplay.Read();
+        ApplyDisplaySettings();
+    }
+
+    private void ApplyDisplaySettings()
+    {
         bool loading = _loading;
         _loading = true;
-        _displays = DesktopDisplay.Read();
         SideDisplays.Load(_displays);
         UpdateWidthSliderRange();
         _loading = loading;

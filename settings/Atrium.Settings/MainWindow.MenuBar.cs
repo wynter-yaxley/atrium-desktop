@@ -323,6 +323,7 @@ public sealed partial class MainWindow
             SwitchName = Loc.T("Show on the menu bar"),
             Flat = true,
             Tag = id,
+            IsOn = CurrentSettings.MenuBarItems.Contains(id),
         };
         tile.Toggled += OnMenuBarItemToggled;
         return tile;

@@ -327,7 +327,10 @@ void StartMenu::ContextMenu(const std::wstring& id, POINT screen)
 void StartMenu::StartNaming(const std::wstring& key)
 {
     auto begin = [&](const std::wstring& k, const std::wstring& hit, const std::wstring& draft) {
+        search_.SetFocused(false);
         naming_ = true, namingKey_ = k, namingHit_ = hit, nameDraft_ = draft;
+        if (const UINT blink = GetCaretBlinkTime(); blink != INFINITE)
+            SetTimer(surface_.Hwnd(), kCaretTimer, std::max(1u, blink), nullptr);
         hover_.clear();
         tipText_.clear();
         tipRect_ = {};
@@ -339,7 +342,7 @@ void StartMenu::StartNaming(const std::wstring& key)
         return;
     }
     if (Listing())
-        query_.clear(), composition_.clear(), results_.clear(), allApps_ = searchFocused_ = false;
+        search_.Reset(), results_.clear(), allApps_ = false;
     for (size_t i = 0; i < tiles_.size(); ++i) {
         if (!tiles_[i].folder && tiles_[i].key == key) {
             if (folder_ >= 0)
@@ -364,6 +367,7 @@ void StartMenu::FinishNaming(bool keep)
     if (!naming_)
         return;
     naming_ = false;
+    KillTimer(surface_.Hwnd(), kCaretTimer);
     std::wstring name = nameDraft_;
     while (!name.empty() && iswspace(name.back()))
         name.pop_back();

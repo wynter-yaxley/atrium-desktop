@@ -194,16 +194,16 @@ public sealed partial class MainWindow
 
     // ---- Connection ----
 
-    private async Task ConnectAndLoadAsync()
+    private async Task ConnectAndLoadAsync(Task<bool> connection)
     {
-        try { await LoadFromCoreAsync(); }
+        try { await LoadFromCoreAsync(connection); }
         finally { FinishCoreChange(); }
     }
 
-    private async Task LoadFromCoreAsync()
+    private async Task LoadFromCoreAsync(Task<bool> connection)
     {
         long draftBefore = _session.DraftVersion;
-        await _client.ConnectAsync(800);
+        await connection;
         if (_session.Closed) return;
         var state = await _client.GetAsync();
         if (_session.Closed) return;

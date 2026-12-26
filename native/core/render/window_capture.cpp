@@ -212,6 +212,12 @@ bool WindowFrameCapturer::ReadFrame(wgc::IDirect3D11CaptureFrame* frame, HWND wi
 
     const D3D11_BOX box{UINT(cropX), UINT(cropY), 0, UINT(cropX + cropW), UINT(cropY + cropH), 1};
     d3dContext_->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, srcTex.Get(), 0, &box);
+    const size_t bytes = static_cast<size_t>(cropW) * cropH * 4;
+    try {
+        out.bgra.resize(bytes);
+    } catch (const std::bad_alloc&) {
+        return SetHr(E_OUTOFMEMORY, hrOut);
+    }
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (!CheckDeviceHr(d3dContext_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), hrOut))
         return false;
@@ -222,7 +228,6 @@ bool WindowFrameCapturer::ReadFrame(wgc::IDirect3D11CaptureFrame* frame, HWND wi
     }
     out.width = cropW;
     out.height = cropH;
-    out.bgra.resize(rowBytes * static_cast<size_t>(cropH));
     const auto* srcBytes = static_cast<const uint8_t*>(mapped.pData);
     for (int y = 0; y < cropH; ++y)
         std::memcpy(out.bgra.data() + static_cast<size_t>(y) * rowBytes, srcBytes + static_cast<size_t>(y) * mapped.RowPitch, rowBytes);

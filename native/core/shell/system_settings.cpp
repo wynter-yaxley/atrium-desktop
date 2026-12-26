@@ -175,7 +175,7 @@ void NotePage(SettingsXmlState& state, const SettingNames& names)
         state.pages[setting.page] = {rank, std::move(name)};
 }
 
-// One entry per page that Windows names and that has a public ms-settings: URI.
+// Only offer mapped pages that Windows names on this installation.
 void PageApps(SettingsXmlState& state)
 {
     for (const auto& [page, named] : state.pages) {

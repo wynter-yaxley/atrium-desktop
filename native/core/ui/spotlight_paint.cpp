@@ -86,7 +86,17 @@ void Spotlight::Paint(Canvas& c)
 void Spotlight::PaintField(Canvas& c, const Theme& t)
 {
     PaintScopes(c, t);
-    field_.Paint(c, t, D2D1::RectF(0, 0, ScopeButton(0).left, spotlight::kFieldH));
+    float right = ScopeButton(0).left;
+    if (scopeHover_ >= 0) {
+        // The collapsed window is just the field. Keep the hint inside it without covering the query.
+        const std::wstring hint = std::wstring(Tr(kScopeHints[size_t(scopeHover_)])) + L"  Ctrl+" + std::to_wstring(scopeHover_ + 1);
+        const auto size = kit::TooltipSize(c, hint, right * 0.5f);
+        const float top = (spotlight::kFieldH - size.height) / 2;
+        right -= design::kSpaceS;
+        kit::Tooltip(c, t, D2D1::RectF(right - size.width, top, right, top + size.height), hint);
+        right -= size.width;
+    }
+    field_.Paint(c, t, D2D1::RectF(0, 0, right, spotlight::kFieldH));
 }
 
 void Spotlight::PaintHeaderRow(Canvas& c, const Theme& t, size_t index, const Row& row, float y, float plateR)

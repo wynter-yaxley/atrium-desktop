@@ -199,6 +199,12 @@ public sealed partial class MainWindow
                                    BarSettings PopupMaterial, GlassTile[] Tiles, object State);
     private sealed record GlassFrame(int Id, GlassTile[] Tiles, GlassOverlay[] Overlays, double Rs, bool Low, double Ms, object State);
 
+    // The backdrop and its mip levels are immutable. All module previews in one window use
+    // the same picture at a given size, including the two motion resolutions.
+    private readonly record struct BackdropKey(double Width, double Height, double Scale, int Generation);
+    private readonly Dictionary<BackdropKey, Lazy<Backdrop>> _moduleBackdrops = [];
+    private readonly Lock _backdropLock = new();
+
     private abstract class ModuleScene
     {
         private const double BarGlideMs = 320, PopupGap = 12; // kPopupGapDip: a popup over the bar
@@ -234,10 +240,8 @@ public sealed partial class MainWindow
         private int _motion;
         private object? _shown;
 
-        // Render thread: the pictures (sharp, and at the motion resolutions), the glass of the last
-        // frame, and the bar's at the motion resolutions, ready before anything moves.
-        private readonly Dictionary<string, Backdrop> _backdrops = [];
-        private Dictionary<(GlassTile, GlassSpec, string), GlassOverlay> _cache = [], _warm = [];
+        // Glass overlays depend on this scene's geometry and material.
+        private Dictionary<(GlassTile, GlassSpec, BackdropKey), GlassOverlay> _cache = [], _warm = [];
 
         protected ModuleScene(MainWindow m, Border stage, Canvas root)
         {
@@ -450,7 +454,7 @@ public sealed partial class MainWindow
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             if (Picture(j, j.Rs) is not { } picture) { M.DispatcherQueue.TryEnqueue(() => RenderFailed(j)); return; }
             var (bg, key) = picture;
-            var next = new Dictionary<(GlassTile, GlassSpec, string), GlassOverlay>();
+            var next = new Dictionary<(GlassTile, GlassSpec, BackdropKey), GlassOverlay>();
             var overlays = new GlassOverlay[j.Tiles.Length];
             for (int i = 0; i < j.Tiles.Length; i++)
             {
@@ -466,7 +470,7 @@ public sealed partial class MainWindow
 
             // At rest: the pictures and the bar at the motion resolutions, so that a motion starts at once.
             if (j.Low) return;
-            var warm = new Dictionary<(GlassTile, GlassSpec, string), GlassOverlay>();
+            var warm = new Dictionary<(GlassTile, GlassSpec, BackdropKey), GlassOverlay>();
             foreach (double m in MotionScales)
             {
                 double r = j.Rs * m;
@@ -477,17 +481,23 @@ public sealed partial class MainWindow
             _warm = warm;
         }
 
-        private (Backdrop, string)? Picture(GlassJob j, double rs)
+        private (Backdrop, BackdropKey)? Picture(GlassJob j, double rs)
         {
             int pw = (int)Math.Round(j.W * rs), ph = (int)Math.Round(j.H * rs);
             if (pw < 8 || ph < 8) return null;
-            string key = $"{pw}x{ph}/{j.W:F1}x{j.H:F1}/{j.PhotoGeneration}";
-            if (!_backdrops.TryGetValue(key, out var bg))
+            var key = new BackdropKey(j.W, j.H, rs, j.PhotoGeneration);
+            Lazy<Backdrop> picture;
+            lock (M._backdropLock)
             {
-                if (_backdrops.Count > MotionScales.Length) _backdrops.Clear();
-                bg = _backdrops[key] = Backdrop.Create(pw, ph, j.W, j.H, 0, 0, rs, j.Photo.Value);
+                var cache = M._moduleBackdrops;
+                if (!cache.TryGetValue(key, out picture!))
+                {
+                    if (cache.Count > MotionScales.Length) cache.Clear();
+                    picture = new(() => Backdrop.Create(pw, ph, j.W, j.H, 0, 0, rs, j.Photo.Value));
+                    cache.Add(key, picture);
+                }
             }
-            return (bg, key);
+            return (picture.Value, key);
         }
 
         private bool DarkInk(float luma) => M.CurrentSettings.TextColor == "dark" || (M.CurrentSettings.TextColor == "auto" && luma > 0.5f);

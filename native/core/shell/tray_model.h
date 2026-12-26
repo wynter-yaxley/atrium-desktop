@@ -82,6 +82,15 @@ struct Found {
     tray::Method method = tray::Method::Unknown;
     std::vector<int> runtimeId;
 };
+inline bool ShouldRetryInOverflow(tray::Action action, tray::Outcome outcome, tray::Resolution resolution, const Found* target)
+{
+    if (outcome != tray::Outcome::Unavailable || (target && (target->toolbar || (target->promoted && target->element))))
+        return false;
+    // Explorer may not create the button until the overflow opens. Only retry a missing
+    // context menu on the exact record, never by executable (one app can own several).
+    return action != tray::Action::Right || (resolution == tray::Resolution::Record && target && !target->element);
+}
+
 struct Record {
     std::wstring id, exe, tip;
     std::vector<BYTE> png;

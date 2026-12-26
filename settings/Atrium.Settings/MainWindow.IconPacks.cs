@@ -84,9 +84,7 @@ public sealed partial class MainWindow
             Style = (Style)resources["FlatRowStyle"],
             Children = { importFile, importFolder, makePack },
         };
-        var side = Side("Icon pack", actions);
-        InspectorStack.Children.Add(side);
-        return side;
+        return Side("Icon pack", actions);
     }
 
     // ---- The cards ----

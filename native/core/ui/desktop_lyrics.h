@@ -7,6 +7,7 @@
 
 #include "shell/media_snapshot.h"
 #include "shell/music_pulse.h"
+#include "ui/immersive_light.h"
 #include "ui/lyric_stage.h"
 #include "ui/surface.h"
 
@@ -52,6 +53,7 @@ private:
     Surface surface_;
     Options options_;
     LyricStage stage_;
+    ImmersiveLight light_;
     LyricClock clock_;
     LyricInk ink_{.shadow = 0.55f};
     std::array<D2D1_COLOR_F, 3> colors_{}; // the cover's, faded to

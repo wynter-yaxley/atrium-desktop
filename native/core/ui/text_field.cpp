@@ -278,8 +278,9 @@ void TextField::NotifyAfterEdit(bool textChanged, bool visualChanged)
         PlaceIme();
 }
 
-void TextField::Paint(Canvas& c, const Theme& t, D2D1_RECT_F rect, bool showCaret)
+void TextField::Paint(Canvas& c, const Theme& t, D2D1_RECT_F rect, bool showCaret, POINT contentOffset)
 {
+    contentOffset_ = contentOffset;
     rect_ = rect;
     const UINT blink = GetCaretBlinkTime();
     const double elapsed = std::max(0.0, c.now - blinkStartMs_);
@@ -326,7 +327,7 @@ void TextField::PlaceIme()
         const float s = std::max(1.f, surface_.Scale());
         const float x = caretX_ > 0.f ? caretX_ : (options_.centred ? (rect_.left + rect_.right) * 0.5f : TextLeft());
         const float y = options_.large ? (rect_.bottom - 8.f) : (rect_.bottom + 4.f);
-        const POINT pos{content.left - win.left + std::lround(x * s), content.top - win.top + std::lround(y * s)};
+        const POINT pos{content.left - win.left + contentOffset_.x + std::lround(x * s), content.top - win.top + contentOffset_.y + std::lround(y * s)};
         COMPOSITIONFORM cf{};
         cf.dwStyle = CFS_POINT;
         cf.ptCurrentPos = pos;

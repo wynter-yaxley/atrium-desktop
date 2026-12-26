@@ -144,6 +144,8 @@ constexpr SettingsPage kSettingsPages[] = {
     {L"SettingsPageTroubleshoot", L"ms-settings:troubleshoot", L""},
     {L"SettingsPageUsb", L"ms-settings:usb", L""},
     {L"SettingsPageVideo", L"ms-settings:videoplayback", L""},
+    {L"SettingsPageSecurityVirusThreat", L"windowsdefender://threat", L"Virus & threat protection 病毒和威胁防护"},
+    {L"SettingsPageSecurityDeviceProtection", L"windowsdefender://devicesecurity", L"Device security 设备安全性"},
     {L"SettingsPageWindowsDefender", L"ms-settings:windowsdefender", L"Windows security 安全中心"},
     {L"SettingsPageWorkAccess", L"ms-settings:workplace", L""},
     {L"SettingsPageYourFamilyGroup", L"ms-settings:family-group", L""},
@@ -212,7 +214,7 @@ bool IsPrimarySystemSearchApp(const CatalogApp& app)
     if (!app.searchOnly)
         return true;
     if (app.id.starts_with(L"system-setting:"))
-        return app.target.starts_with(L"ms-settings:") || CommonTool(app);
+        return IsSettingsUri(app.target) || CommonTool(app);
     if (app.id.starts_with(L"::{") || app.id.starts_with(L"shell:") || FoldCatalogText(app.id).ends_with(L".lnk"))
         return true;
     return CommonTool(app);

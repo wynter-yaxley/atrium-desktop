@@ -166,19 +166,11 @@ void StartMenu::Paint(Canvas& c)
 void StartMenu::PaintSearch(Canvas& c, const Theme& t)
 {
     const D2D1_RECT_F search = SearchRect();
-    const UINT blink = GetCaretBlinkTime();
-    const bool focused = !naming_ && searchFocused_;
-    const bool caretOn = focused && (blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0);
-    const kit::State s = states_.Of(c, L"search", hover_ == L"search" || !query_.empty(), pressed_ == L"search");
-    const kit::State clear = states_.Of(c, L"clear", hover_ == L"clear", pressed_ == L"clear");
-    const kit::FieldParts parts = kit::Field(c, t, search, {query_, composition_, Tr(L"Search apps and folders"), focused, caretOn}, false, s, clear);
-    caretX_ = parts.caretX;
+    search_.Paint(c, t, search, !naming_, {OffsetXPx(), OffsetPx()});
     hits_.push_back({search, L"search"});
-    if (parts.clear)
-        hits_.push_back({*parts.clear, L"clear"});
 
     const D2D1_RECT_F b = AllButton();
-    const bool back = allApps_ && query_.empty();
+    const bool back = allApps_ && search_.Text().empty();
     const std::wstring label = back ? Tr(L"Back") : Tr(L"All apps");
     const kit::State ab = states_.Of(c, L"allapps", hover_ == L"allapps", pressed_ == L"allapps");
     kit::Button(c, t, b, label, back ? Icon::ArrowLeft : Icon::ListDetails, kit::Style::Tinted, ab);
@@ -223,8 +215,7 @@ void StartMenu::PaintTileNaming(Canvas& c, const Theme& t, const Tile& tile, D2D
     namingRect_ = field;
     const UINT blink = GetCaretBlinkTime();
     const bool caretOn = blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0;
-    const kit::FieldParts parts = kit::Field(c, t, field, {nameDraft_, composition_, tile.app.name, true, caretOn, false, true}, false, {});
-    caretX_ = parts.caretX;
+    kit::Field(c, t, field, {nameDraft_, {}, tile.app.name, true, caretOn, false, true}, false, {});
 }
 
 void StartMenu::PaintTileFace(Canvas& c, const Theme& t, const Tile& tile, D2D1_RECT_F r, const std::wstring& id, bool selected, bool target)
@@ -415,7 +406,7 @@ void StartMenu::PaintRowItem(Canvas& c, const Theme& t, const Row& row, D2D1_REC
     if (selected)
         c.halo = false;
     c.Text(name, D2D1::RectF(r.left + 56, r.top, r.right - 120, r.bottom), design::kTypeBody, selected ? t.accentText : t.text);
-    if (selected && !query_.empty()) {
+    if (selected && !search_.Text().empty()) {
         const std::array<kit::KeyHint, 1> hints{kit::KeyHint{{L"Enter"}, Tr(L"Open")}};
         const float hw = kit::KeyHintsWidth(c, hints);
         Theme kt = t;
@@ -444,17 +435,17 @@ void StartMenu::PaintRows(Canvas& c, const Theme& t, const std::vector<Row>& row
     if (rows.empty()) {
         const D2D1_RECT_F area = D2D1::RectF(0, kListTop, w, bottom);
         c.BeginGroup(shown, 1, w / 2, (area.top + area.bottom) / 2);
-        if (!catalog_.Loaded() && query_.empty())
+        if (!catalog_.Loaded() && search_.Text().empty())
             kit::ActivityLabel(c, t, area, Tr(L"Reading…"), stageMs_);
         else
-            kit::EmptyState(c, t, area, {std::nullopt, !query_.empty() ? Tr(L"No apps found") : Tr(L"No apps")});
+            kit::EmptyState(c, t, area, {std::nullopt, !search_.Text().empty() ? Tr(L"No apps found") : Tr(L"No apps")});
         c.EndGroup();
         return;
     }
     if (shown <= 0.01f)
         return;
     const int rowPx = int(std::lround(kRowIcon * c.scale * 1.1f));
-    const bool firstIsDefault = !query_.empty() && sel_ < 0;
+    const bool firstIsDefault = !search_.Text().empty() && sel_ < 0;
     c.Clip(D2D1::RectF(0, kListTop, w, bottom));
     int staged = 0;
     float y = kListTop - scroll_;
@@ -552,8 +543,7 @@ void StartMenu::PaintFolderTitle(Canvas& c, const Theme& t, const Tile& f, D2D1_
                             title.bottom);
         const UINT blink = GetCaretBlinkTime();
         const bool caretOn = blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0;
-        const kit::FieldParts parts = kit::Field(c, t, field, {nameDraft_, composition_, f.name, true, caretOn, false, true}, false, {});
-        caretX_ = parts.caretX;
+        kit::Field(c, t, field, {nameDraft_, {}, f.name, true, caretOn, false, true}, false, {});
     } else {
         const kit::State ts = states_.Of(c, L"ftitle", hover_ == L"ftitle", pressed_ == L"ftitle");
         if (ts.hover > 0.001f || ts.press > 0.001f)

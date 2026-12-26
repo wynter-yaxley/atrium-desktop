@@ -566,7 +566,16 @@ PanelGlassHost::StepResult PanelGlassHost::RenderSinglePanel(const GlassPanel& p
     const double t0 = ClockMs();
     double created = 0;
     if (!ps.renderer) {
-        ps.renderer = createRenderer_(gpu_, p.hwnd, bufferW, bufferH, p.desktop);
+        if (t0 < ps.retryAfterMs)
+            return StepResult::Ok;
+        try {
+            ps.renderer = createRenderer_(gpu_, p.hwnd, bufferW, bufferH, p.desktop);
+        } catch (const std::bad_alloc&) {
+            // C++/WinRT maps E_OUTOFMEMORY to bad_alloc, not hresult_error.
+            ps.retryAfterMs = t0 + 1000;
+            Log(L"render: not enough memory for popup glass (%dx%d)", bufferW, bufferH);
+            return StepResult::Ok;
+        }
         if (!ps.renderer)
             return StepResult::Ok;
         created = ClockMs() - t0;

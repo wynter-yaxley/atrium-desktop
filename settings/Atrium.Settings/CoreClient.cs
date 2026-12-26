@@ -256,14 +256,22 @@ internal sealed partial class CoreClient : IDisposable
         string pipeName, int timeoutMs, CancellationToken ct)
     {
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await pipe.ConnectAsync(timeoutMs, ct);
-        if (OperatingSystem.IsWindows()) pipe.ReadMode = PipeTransmissionMode.Message;
-        // The name is session-wide; only this distribution's executable owns our settings.
-        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid)) { pipe.Dispose(); return (null, 0, false); }
-        string? expected = _expectedServerExe ?? CoreExe();
-        if (expected == null || !string.Equals(TryGetProcessPath(pid), expected, StringComparison.OrdinalIgnoreCase))
-        { pipe.Dispose(); return (null, 0, true); }
-        return (pipe, pid, false);
+        try
+        {
+            await pipe.ConnectAsync(timeoutMs, ct);
+            if (OperatingSystem.IsWindows()) pipe.ReadMode = PipeTransmissionMode.Message;
+            // The name is session-wide; only this distribution's executable owns our settings.
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid)) { pipe.Dispose(); return (null, 0, false); }
+            string? expected = _expectedServerExe ?? CoreExe();
+            if (expected == null || !string.Equals(TryGetProcessPath(pid), expected, StringComparison.OrdinalIgnoreCase))
+            { pipe.Dispose(); return (null, 0, true); }
+            return (pipe, pid, false);
+        }
+        catch
+        {
+            pipe.Dispose();
+            throw;
+        }
     }
 
     public async Task<bool> ConnectAsync(int timeoutMs)

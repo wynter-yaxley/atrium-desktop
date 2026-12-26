@@ -95,6 +95,8 @@ public sealed partial class MainWindow : Window, IDisposable
 
     public MainWindow(int startPage = -1)
     {
+        // Let the pipe connection (including its offline timeout) overlap XAML construction.
+        var connection = _client.ConnectAsync(800);
         InitializeComponent();
         SettingsSearch.PlaceholderText = Loc.T("Search settings");
         AutomationProperties.SetName(SettingsSearch, Loc.T("Search settings"));
@@ -114,10 +116,6 @@ public sealed partial class MainWindow : Window, IDisposable
         Title = App.WindowTitle;
         RootGrid.Language = Loc.Tag;
         Loc.Localize(RootGrid);
-        // The inspector lives in its own ScrollViewer; localize it directly as
-        // well, and again when a page (re)appears below.
-        Loc.Localize(InspectorStack);
-        Loc.Localize(FoldedInspector);
         LocalizeNav();
         RootGrid.Loaded += (_, _) =>
         {
@@ -209,9 +207,11 @@ public sealed partial class MainWindow : Window, IDisposable
         _sides =
         [
             SideMaterial, SideShape, SideDock, SideNotify, SideWidgets, SideStage, SideDisplays, null, null, null,
-            SideStart, SideTray, SideStatus, SideClock, SideIme, ExtrasSide(NowPlayingPage), ExtrasSide(StacksPage), ExtrasSide(LaunchpadPage), SideMenuBar,
-            ExtrasSide(SpotlightPage), ExtrasSide(SidebarPage), IconPacksSide(),
+            SideStart, SideTray, SideStatus, SideClock, SideIme, null, null, null, SideMenuBar, null, null, null,
         ];
+        // Keep the control instances for settings bindings and search. Attach inspectors on first
+        // use so the first layout, templates and corner visuals only pay for the selected page.
+        InspectorStack.Children.Clear();
         InitDisplays();
         InitUpdates();
         LoupeSwitch.IsOn = true;
@@ -241,7 +241,7 @@ public sealed partial class MainWindow : Window, IDisposable
         SelectPage(page);
         // Publish the handle only once the page message handler and navigation are ready.
         SetProp(hwnd, App.WindowProp, 1);
-        _ = ConnectAndLoadAsync();
+        _ = ConnectAndLoadAsync(connection);
     }
 
     private void BindPages()
@@ -496,7 +496,7 @@ public sealed partial class MainWindow : Window, IDisposable
         DesktopIconsAvoidSwitch.IsOn = CurrentSettings.DesktopIconsAvoid;
         VisibleOptions.Visibility = CurrentSettings.AutoHide == "never" ? Visibility.Visible : Visibility.Collapsed;
         (CurrentSettings.BarEdge switch { "top" => EdgeTop, "left" => EdgeLeft, "right" => EdgeRight, _ => EdgeBottom }).IsChecked = true;
-        RefreshDisplays();
+        ApplyDisplaySettings();
         (CurrentSettings.TextColor switch { "light" => TextLight, "dark" => TextDark, _ => TextAuto }).IsChecked = true;
         UpdateGallery();
         RebuildPins();

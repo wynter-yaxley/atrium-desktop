@@ -110,6 +110,7 @@ private:
         PanelState& operator=(const PanelState&) = delete;
         HWND hwnd; // frame/ink records leave with the layer, including device resets
         std::unique_ptr<GlassRenderer> renderer;
+        double retryAfterMs = 0; // leave the plain panel up under commit pressure
         unsigned pop = 0;
         bool popOpen = true;
         bool ready = false;   // presented once (the popup was told)

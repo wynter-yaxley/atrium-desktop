@@ -149,6 +149,9 @@ try {
         @('native/core/a.cpp', 'void F() { worker.Post({}, [&] { Run(); }); }', ': thread-capture:'),
         @('native/core/ui/a.cpp', 'void F() { QueueShellJob([&] { Run(); }); }', ': thread-capture:'),
         @('native/core/a.cpp', "void F() { std::jthread worker{`n[&, id] { Run(id); }}; }", ': thread-capture:'),
+        @('native/core/a.cpp', 'void F() { try { Foo(); } catch (const std::bad_alloc&) {} }', ': try:'),
+        @('native/core/a.cpp', 'bool F() { try { return Foo(); } catch (const std::bad_alloc_extra&) { return false; } }', ': try:'),
+        @('native/core/a.cpp', 'bool F() { try { return Foo(); } catch (const std::bad_alloc&) { return false; } catch (...) { return false; } }', ': try:'),
         @('native/core/a.cpp', "void F()`n{`n    try {`n        Foo();`n    } catch (const std::exception&) {`n    }`n}", ': try:'),
         @('native/core/a.cpp', "void F()`n{`n    try {`n        Foo();`n    } catch (...) {`n    }`n}", ': try:'),
         @('native/core/a.cpp', ("void F()`n{`n    try {`n        Foo();`n    } catch (const winrt::hresult_error&) {`n" +
@@ -173,6 +176,7 @@ try {
     Write-RepoFile $r 'native/core/a.cpp' ("void F(HWND tip, HWND other, DWORD me, DWORD them)`n{`n" +
         "    SendMessageW(tip, TTM_GETDELAYTIME, 0, 0);`n    if (!IsHungAppWindow(other)) {`n" +
         "        AttachThreadInput(me, them, TRUE);`n    }`n}`n" +
+        "bool TryPicture()`n{`n    try {`n        return Foo();`n    } catch (const std::bad_alloc&) {`n        return false;`n    }`n}`n" +
         "void WinRtTries(bool flag)`n{`n" +
         "    try {`n        if (flag) {`n            Foo();`n        }`n" +
         "    } catch (const winrt::hresult_error& e) {`n        Log(e);`n    }`n" +

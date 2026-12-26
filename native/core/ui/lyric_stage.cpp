@@ -100,13 +100,15 @@ D2D1_COLOR_F MixColor(D2D1_COLOR_F a, D2D1_COLOR_F b, float t)
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
 }
 
+std::array<Lab, 3> Palette(const LyricInk& ink) { return {ToLab(ink.colors[0]), ToLab(ink.colors[1]), ToLab(ink.colors[2])}; }
+
 // The colours along the line, 0..1, eased from one to the next.
-D2D1_COLOR_F ColorAt(const LyricInk& ink, float u)
+D2D1_COLOR_F ColorAt(const LyricInk& ink, float u, const std::array<Lab, 3>& palette)
 {
     u = std::clamp(u, 0.f, 1.f) * 2;
     const size_t i = u < 1 ? 0 : 1;
     const float t = u - float(i);
-    return FromLab(Mix(ToLab(ink.colors[i]), ToLab(ink.colors[i + 1]), t * t * (3 - 2 * t)), ink.colors[i].a);
+    return FromLab(Mix(palette[i], palette[i + 1], t * t * (3 - 2 * t)), ink.colors[i].a);
 }
 
 // The same hue, deeper: light falling off through the air.
@@ -553,11 +555,12 @@ winrt::com_ptr<ID2D1LinearGradientBrush> LyricStage::Brush(Canvas& c, const Row&
     for (size_t i = 0; i < 5; ++i)
         at[5 + i] = std::clamp((middle + (float(i) / 4 - 0.5f) * feather - from) / span, 0.f, 1.f);
     std::ranges::sort(at);
+    const auto palette = Palette(ink);
     std::array<D2D1_GRADIENT_STOP, 10> stops;
     for (size_t i = 0; i < at.size(); ++i) {
         const float x = from + at[i] * span, t = std::clamp((middle + feather / 2 - x) / feather, 0.f, 1.f);
         const float sung = t * t * (3 - 2 * t) * row.value[kFocus];
-        stops[i] = {at[i], ColorAt(ink, width > 0 ? x / width : 0)};
+        stops[i] = {at[i], ColorAt(ink, width > 0 ? x / width : 0, palette)};
         stops[i].color.a *= opacity * (ink.rest + (1 - ink.rest) * sung);
     }
     winrt::com_ptr<ID2D1GradientStopCollection> collection;
@@ -596,10 +599,11 @@ winrt::com_ptr<ID2D1LinearGradientBrush> LyricStage::GlowBrush(Canvas& c, const 
     static constexpr std::pair<float, float> kTrail[] = {{-5.f, 0.f},    {-3.6f, 0.07f}, {-2.4f, 0.22f}, {-1.4f, 0.46f},
                                                          {-0.6f, 0.78f}, {0.f, 1.f},     {0.25f, 0.5f},  {0.6f, 0.f}};
     const float em = style_.size * scale_, from = row.edge + kTrail[0].first * em, span = (std::rbegin(kTrail)->first - kTrail[0].first) * em;
+    const auto palette = Palette(ink);
     std::array<D2D1_GRADIENT_STOP, std::size(kTrail)> stops;
     for (size_t i = 0; i < stops.size(); ++i) {
         const auto [at, light] = kTrail[i];
-        const D2D1_COLOR_F color = ColorAt(ink, (row.edge + at * em) / std::max(row.width, 1.f));
+        const D2D1_COLOR_F color = ColorAt(ink, (row.edge + at * em) / std::max(row.width, 1.f), palette);
         stops[i] = {(at - kTrail[0].first) * em / span, MixColor(color, D2D1::ColorF(0xFFFFFF), 0.15f)};
         stops[i].color.a = light * opacity;
     }
@@ -613,7 +617,7 @@ winrt::com_ptr<ID2D1LinearGradientBrush> LyricStage::GlowBrush(Canvas& c, const 
 
 // Motes of light that come off the voice, drift up and twinkle out. Each follows from its number alone, so
 // they stand still with the music and are the same after a seek. `origin`: the baseline's start, px.
-void LyricStage::PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, double posMs, const LyricInk& ink) const
+void LyricStage::PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, double posMs, const LyricInk& ink)
 {
     const LyricLine& line = lyrics_->lines[row.index];
     const int first = std::max(1, int((posMs - kMoteMs - line.startMs) / kMoteEveryMs));
@@ -621,9 +625,13 @@ void LyricStage::PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, dou
     if (last < first)
         return;
     ID2D1DeviceContext* d2d = c.D2D();
-    std::array<winrt::com_ptr<ID2D1RadialGradientBrush>, 3> brushes; // a bright core in a faint halo
-    for (size_t i = 0; i < brushes.size(); ++i) {
-        const D2D1_COLOR_F halo = ink.colors[i], core = MixColor(halo, D2D1::ColorF(0xFFFFFF), 0.6f);
+    for (size_t i = 0; i < motes_.size(); ++i) {
+        const D2D1_COLOR_F halo = ink.colors[i], old = moteColors_[i];
+        if (motes_[i] && halo.r == old.r && halo.g == old.g && halo.b == old.b && halo.a == old.a)
+            continue;
+        motes_[i] = nullptr;
+        moteColors_[i] = halo;
+        const D2D1_COLOR_F core = MixColor(halo, D2D1::ColorF(0xFFFFFF), 0.6f);
         const D2D1_GRADIENT_STOP stops[] = {{0, core},
                                             {0.14f, {core.r, core.g, core.b, 0.9f}},
                                             {0.28f, {halo.r, halo.g, halo.b, 0.34f}},
@@ -631,8 +639,8 @@ void LyricStage::PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, dou
                                             {1, {halo.r, halo.g, halo.b, 0}}};
         winrt::com_ptr<ID2D1GradientStopCollection> collection;
         if (FAILED(d2d->CreateGradientStopCollection(stops, UINT32(std::size(stops)), collection.put())) ||
-            FAILED(d2d->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(), 1, 1), collection.get(),
-                                                  brushes[i].put())))
+            FAILED(
+                d2d->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(), D2D1::Point2F(), 1, 1), collection.get(), motes_[i].put())))
             return;
     }
     const float em = style_.size * scale_;
@@ -651,7 +659,7 @@ void LyricStage::PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, dou
                                                origin.y - em * (height * 0.95f - 0.1f + (0.2f + 0.65f * climb) * out));
         const float light = std::min(1.f, age / 0.14f) * (1 - age * age) * (0.72f + 0.28f * std::sin(phase + age * 16)) * row.value[kAlpha];
         const float r = em * (0.08f + 0.15f * size * size * size); // the halo's; most are tiny
-        ID2D1RadialGradientBrush* brush = brushes[size_t(std::clamp(edge / std::max(row.width, 1.f), 0.f, 0.999f) * 3)].get();
+        ID2D1RadialGradientBrush* brush = motes_[size_t(std::clamp(edge / std::max(row.width, 1.f), 0.f, 0.999f) * 3)].get();
         brush->SetCenter(at);
         brush->SetRadiusX(r);
         brush->SetRadiusY(r);
@@ -705,7 +713,7 @@ void LyricStage::SurfaceLine(size_t line, float half, float reach, double now)
             if (!shown(word))
                 words.push_back(std::move(word));
     const float px = style_.size * scale_;
-    const size_t each = std::clamp<size_t>(size_t(std::lround((half - reach - px * 2.8f) / (px * 5))), 1, 4);
+    const size_t each = size_t(std::clamp(std::lround((half - reach - px * 2.8f) / (px * 5)), 1L, 4L));
     Rolls roll{uint32_t(line + 5)};
     for (size_t k = 0; k < std::min(words.size(), each * 2); ++k) {
         Echo e{.text = std::move(words[k]), .index = line, .side = (k + line) % 2 ? 1.f : -1.f, .stage = float(index_ - line)};
@@ -746,20 +754,23 @@ void LyricStage::MakeEchoPicture(Canvas& c, Echo& e, size_t depth) const
     d2d->GetTarget(target.put());
     d2d->GetTransform(&base);
     const float size = kSteps[depth].size;
-    winrt::com_ptr<ID2D1SolidColorBrush> white;
-    d2d->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFF), white.put());
-    winrt::check_hresult(d2d->CreateBitmap(
-        D2D1::SizeU(UINT32(e.width * size + 2 * EchoPad(depth) * float(e.letters.size())) + 1,
-                    UINT32(EchoType(e) * kSteps[depth].size * kTall + 2 * EchoPad(depth))),
-        nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
-        e.pictures[depth].put()));
+    if (FAILED(d2d->CreateBitmap(
+            D2D1::SizeU(UINT32(e.width * size + 2 * EchoPad(depth) * float(e.letters.size())) + 1,
+                        UINT32(EchoType(e) * kSteps[depth].size * kTall + 2 * EchoPad(depth))),
+            nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+            e.pictures[depth].put()))) {
+        e.going = true;
+        e.light = 0;
+        return;
+    }
+    solid_->SetColor(D2D1::ColorF(0xFFFFFF));
     d2d->SetTarget(e.pictures[depth].get());
     d2d->Clear();
     c.BeginBlur();
     for (size_t i = 0; i < e.letters.size(); ++i) {
         d2d->SetTransform(D2D1::Matrix3x2F::Scale(size, size) * D2D1::Matrix3x2F::Translation(EchoCell(e, i, depth) + EchoPad(depth),
                                                                                               EchoPad(depth) + EchoType(e) * kSteps[depth].size * kRoomAbove));
-        DrawOutline(d2d, e.letters[i], white.get());
+        DrawOutline(d2d, e.letters[i], solid_.get());
     }
     c.EndBlur(style_.size * kSteps[depth].soft, true);
     d2d->SetTarget(target.get());
@@ -809,11 +820,10 @@ void LyricStage::PaintEcho(Canvas& c, Echo& e, float middle, float half, float m
     const float y = mid * scale_ + px * (e.height + (e.going ? 0 : 0.3f * (1 - shown)));
     const float edge = std::clamp((half + px * 0.8f - at - w / 2) / (px * 3), 0.f, 1.f), inner = std::clamp((at - w / 2 - reach_) / px + 0.2f, 0.f, 1.f);
     const float opacity = Step(e.stage, &Depth::light) * edge * (2 - edge) * inner * (2 - inner);
-    const D2D1_COLOR_F tint = Deepen(ColorAt(ink, 0.5f + e.side * 0.5f * std::min(at / half, 1.f)), 1.15f + 0.25f * e.stage);
+    const D2D1_COLOR_F tint = Deepen(ColorAt(ink, 0.5f + e.side * 0.5f * std::min(at / half, 1.f), Palette(ink)), 1.15f + 0.25f * e.stage);
     const auto brush = [&](D2D1_COLOR_F color, float alpha) {
-        winrt::com_ptr<ID2D1SolidColorBrush> filled;
-        d2d->CreateSolidColorBrush({color.r * shade, color.g * shade, color.b * shade, alpha * opacity}, filled.put());
-        return filled;
+        solid_->SetColor({color.r * shade, color.g * shade, color.b * shade, alpha * opacity});
+        return solid_.get();
     };
     D2D1_MATRIX_3X2_F base;
     d2d->GetTransform(&base);
@@ -827,9 +837,11 @@ void LyricStage::PaintEcho(Canvas& c, Echo& e, float middle, float half, float m
             if (of > depth && made >= 2) // it can wait: hardly there yet
                 return;
             ++made, MakeEchoPicture(c, e, of);
+            if (!e.pictures[of])
+                return;
         }
         const float tall = e.pictures[of]->GetSize().height;
-        const auto with = brush(color, alpha);
+        auto* const with = brush(color, alpha);
         const D2D1_ANTIALIAS_MODE mode = d2d->GetAntialiasMode();
         d2d->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED); // FillOpacityMask asks for it
         for (size_t i = 0; i < e.letters.size(); ++i) {
@@ -839,7 +851,7 @@ void LyricStage::PaintEcho(Canvas& c, Echo& e, float middle, float half, float m
                 D2D1::Matrix3x2F::Translation(from - EchoCell(e, i, of) - EchoPad(of), -EchoPad(of) - EchoType(e) * kSteps[of].size * kRoomAbove) *
                 D2D1::Matrix3x2F::Scale(1 / kSteps[of].size, 1 / kSteps[of].size) * D2D1::Matrix3x2F::Translation(letter.x + track * float(i), 0) * word);
             const D2D1_RECT_F source = D2D1::RectF(from, 0, from + across, tall), to = D2D1::RectF(0, 0, across, tall);
-            d2d->FillOpacityMask(e.pictures[of].get(), with.get(), to, source);
+            d2d->FillOpacityMask(e.pictures[of].get(), with, to, source);
         }
         d2d->SetAntialiasMode(mode);
     };
@@ -852,10 +864,10 @@ void LyricStage::PaintEcho(Canvas& c, Echo& e, float middle, float half, float m
     } else {
         lay(0, D2D1::ColorF(0, 0, 0), 0.6f * shown * (1 - on));
         lay(0, tint, 2 * shown * (1 - shown)); // out of focus on its way in
-        const auto with = brush(tint, shown * shown * here);
+        auto* const with = brush(tint, shown * shown * here);
         for (size_t i = 0; i < e.letters.size(); ++i) {
             d2d->SetTransform(D2D1::Matrix3x2F::Translation(e.letters[i].x + track * float(i), 0) * word);
-            DrawOutline(d2d, e.letters[i], with.get());
+            DrawOutline(d2d, e.letters[i], with);
         }
     }
     d2d->SetTransform(base);
@@ -883,7 +895,8 @@ bool LyricStage::PaintEchoes(Canvas& c, float left, float right, float mid, floa
     size_t made = 0;
     const bool moving = StepEchoes(c, reach, dtMs, posMs, made);
     std::erase_if(echoes_, [&](const Echo& e) { return (e.going && e.light == 0) || e.stage > float(kDepths) - 0.02f; });
-    std::ranges::stable_sort(echoes_, std::greater{}, &Echo::stage); // the farthest first
+    if (!std::ranges::is_sorted(echoes_, std::greater{}, &Echo::stage))
+        std::ranges::stable_sort(echoes_, std::greater{}, &Echo::stage); // the farthest first
     for (Echo& e : echoes_)
         if (e.light > 0)
             PaintEcho(c, e, middle, half, mid, ink, made);
@@ -935,7 +948,7 @@ void LyricStage::PaintRest(Canvas& c, const Row& row, float left, float right, f
     c.BeginGroup(1, breath * row.value[kScale], cx, mid, 0, row.value[kY]);
     for (int i = 0; i < 3; ++i) {
         const float lit = std::clamp(t * 3 - float(i), 0.f, 1.f);
-        D2D1_COLOR_F color = ColorAt(ink, float(i) / 2);
+        D2D1_COLOR_F color = ink.colors[i];
         color.a *= row.value[kAlpha] * (ink.rest * 0.7f + (1 - ink.rest * 0.7f) * lit * lit * (3 - 2 * lit));
         const float x = cx + float(i - 1) * s * kDotStep;
         if (ink.shadow > 0)
@@ -1040,21 +1053,22 @@ void LyricStage::PaintDesktopRow(Canvas& c, Row& row, const Spot& at, double pos
         c.EndBlur(spread + blur);
     };
     if (ink.shadow > 0 && (!style_.skyline || row.place <= 0)) { // each blur costs; Skyline has its words adrift to do as well
-        winrt::com_ptr<ID2D1SolidColorBrush> dark;
-        d2d->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, ink.shadow * alpha), dark.put());
-        cast(dark.get(), scale_, style_.size * 0.07f);
+        solid_->SetColor(D2D1::ColorF(0, 0, 0, ink.shadow * alpha));
+        cast(solid_.get(), scale_, style_.size * 0.07f);
     }
-    if (light > 0.01f)
-        for (const auto [spread, share] : {std::pair{0.36f, 0.85f}, std::pair{0.1f, 0.6f}}) { // a wide bloom, a close halo
-            if (style_.skyline && share < 0.7f)
-                break;
-            const auto glow = style_.skyline ? Brush(c, row, row.width, row.width, DeepInk(ink, 2.2f), light * share) : GlowBrush(c, row, ink, light * share);
-            if (!glow)
-                return;
+    if (light > 0.01f) {
+        const auto glow = style_.skyline ? Brush(c, row, row.width, row.width, DeepInk(ink, 2.2f), light) : GlowBrush(c, row, ink, light);
+        if (glow) {
             glow->SetTransform(D2D1::Matrix3x2F::Translation(at.origin.x, 0) *
                                D2D1::Matrix3x2F::Scale(k, k, D2D1::Point2F(at.pivot * scale_, at.mid * scale_)));
-            cast(glow.get(), 0, style_.size * (style_.skyline ? 0.2f : spread));
+            glow->SetOpacity(0.85f);
+            cast(glow.get(), 0, style_.size * (style_.skyline ? 0.2f : 0.36f));
+            if (!style_.skyline) {
+                glow->SetOpacity(0.6f);
+                cast(glow.get(), 0, style_.size * 0.1f);
+            }
         }
+    }
     if (blur > kSharp)
         c.BeginBlur();
     d2d->DrawBitmap(picture_.get(), to, alpha, D2D1_INTERPOLATION_MODE_LINEAR, of);
@@ -1109,16 +1123,20 @@ double LyricStage::Paint(Canvas& c, float left, float right, float mid, double p
         scale_ = c.scale;
         device_ = device;
         picture_ = nullptr;
+        solid_ = nullptr;
+        motes_ = {};
         rows_.clear();
         ClearEchoes();
     }
     if (!dwrite_)
         DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dwrite_.put()));
+    if ((style_.desktop || style_.skyline) && !solid_ && FAILED(c.D2D()->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFF), solid_.put())))
+        return -1;
     const LyricInk ink = style_.skyline ? SkylineInk(cover) : cover;
     bool moving = Advance(c.now, posMs);
     if (style_.skyline) {
         const float px = style_.size * scale_, room = (right - left) * scale_ * kSkylineRoom;
-        float to = px * 2;
+        float to = std::min(px * 2, room / 2);
         for (const Row& row : rows_)
             if (row.index == index_)
                 to = std::clamp((row.setWidth + px * kSpread * float(row.words.size())) / 2, to, room / 2);

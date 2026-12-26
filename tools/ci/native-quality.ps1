@@ -17,9 +17,9 @@ if (!$collector) { throw 'Visual Studio native code coverage tools are required.
 
 & "$PSScriptRoot/benchmarks.ps1" -Tests $tests -OutputDirectory $out -HistoryDirectory $HistoryDirectory
 if (Test-Path "$out/release-ctest.xml") {
-    $frames = Get-Content "$out/release-ctest.xml" | Where-Object { $_ -match '^Sidebar (cycle|frames)=' }
+    $frames = Get-Content "$out/release-ctest.xml" | Where-Object { $_ -match '^(Sidebar (cycle|frames)|Lyrics style)=' }
     if ($frames) {
-        @('### Sidebar animation (WARP, advisory)', '') + @($frames | ForEach-Object { "    $_" }) + @('') |
+        @('### Sidebar and lyrics animations (WARP, advisory)', '') + @($frames | ForEach-Object { "    $_" }) + @('') |
             Add-Content "$out/benchmarks.md"
     }
 }

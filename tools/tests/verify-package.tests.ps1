@@ -176,9 +176,11 @@ function Invoke-ThreeSentinelSuite([string]$ZipPath, [string]$ShellExe, [bool]$I
         }
     }
 
-    # (3) UIA hang bounded timeout
+    # (3) Hang the first probe so a slow setup probe cannot consume the short timeout
+    # before the injected hang. Cases (1) and (2) still perform the actual toggle.
+    $hangStep = 'first-wait-toggle'
     $expectMs = if ($IsStub) { 1500 } else { 4000 }
-    $args3 = $zipArg + @('-HangUiaStep', 'first-toggle', '-UiaTimeoutMs', "$expectMs")
+    $args3 = $zipArg + @('-HangUiaStep', $hangStep, '-UiaTimeoutMs', "$expectMs")
     $child3 = Start-VerifyChild $ShellExe $args3 (Join-Path $suiteDir 's3.out') (Join-Path $suiteDir 's3.err')
     try {
         if (!$child3.Process.WaitForExit(90000)) {
@@ -189,12 +191,12 @@ function Invoke-ThreeSentinelSuite([string]$ZipPath, [string]$ShellExe, [bool]$I
         $err3 = $child3.ErrTask.GetAwaiter().GetResult()
         $combined3 = "$out3`n$err3"
         if ($child3.Process.ExitCode -eq 0) {
-            throw "$SuiteName (3) unexpectedly succeeded under -HangUiaStep first-toggle."
+            throw "$SuiteName (3) unexpectedly succeeded under -HangUiaStep $hangStep."
         }
         $elapsedMatch = [regex]::Match($combined3, 'elapsed=(\d+)ms')
-        if ($combined3 -notmatch 'first-toggle' -or $combined3 -notmatch 'ClockSecondsSwitch' -or
+        if ($combined3 -notmatch $hangStep -or $combined3 -notmatch 'ClockSecondsSwitch' -or
             $combined3 -notmatch [regex]::Escape("${expectMs}ms") -or !$elapsedMatch.Success) {
-            throw "$SuiteName (3) error missing first-toggle / ClockSecondsSwitch / ${expectMs}ms / elapsed:`n$combined3"
+            throw "$SuiteName (3) error missing $hangStep / ClockSecondsSwitch / ${expectMs}ms / elapsed:`n$combined3"
         }
         $elapsedMs = [int]$elapsedMatch.Groups[1].Value
         if ($elapsedMs -lt ($expectMs - 200) -or $elapsedMs -gt ($expectMs + 5000)) {
@@ -722,8 +724,9 @@ internal static class StubSettings
     } finally { $badProc.Dispose() }
     Assert-SentinelUnchanged 'invalid --data-dir rejection'
 
-    $hostRunning = (@(Get-Process -Name Atrium -ErrorAction SilentlyContinue).Count -gt 0) -or
-        (@(Get-Process -Name 'Atrium.Settings' -ErrorAction SilentlyContinue).Count -gt 0)
+    # Match the live-process check in verify-package.ps1, including crash remnants.
+    $hostRunning = @(Get-Process -Name Atrium, 'Atrium.Settings' -ErrorAction SilentlyContinue |
+        Where-Object { $_.HandleCount -ne 0 -or $_.Threads.Count -ne 0 }).Count -gt 0
     if ($hostRunning) {
         if ($RequireRealPackage) {
             throw 'Cannot run -RequireRealPackage while Atrium or Atrium.Settings is already running.'

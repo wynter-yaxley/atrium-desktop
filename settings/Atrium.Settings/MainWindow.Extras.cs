@@ -10,16 +10,15 @@ using Windows.UI;
 namespace Atrium.Settings;
 
 // The pages of the bar's newer entries: the now-playing entry (page 15), the folder stack (page 16),
-// Launchpad (page 17), Spotlight (page 19) and Sidebar (page 20). Each page is built here when the window
-// first asks for it (ExtrasPage, ExtrasSide), its navigation item with it; its controls read the settings
-// each time the page shows. The previews are module scenes: the card, and the stack as it opens.
+// Launchpad (page 17), Spotlight (page 19) and Sidebar (page 20). Build their navigation and preview
+// hosts at startup. SideFor creates the controls on demand, and LoadExtras refreshes the current page.
 public sealed partial class MainWindow
 {
     private const int NowPlayingPage = 15, StacksPage = 16, LaunchpadPage = 17, SpotlightPage = 19, SidebarPage = 20;
     private static readonly string[] MotionTags = ["off", "subtle", "normal", "vivid"];
     private static readonly int[] StackMaxima = [8, 12, 16, 24];
 
-    private StackPanel? _npMain, _npSide, _stMain, _stSide, _lpMain, _lpSide, _spMain, _spSide, _sbMain, _sbSide;
+    private StackPanel? _npMain, _stMain, _lpMain, _spMain, _sbMain;
     private Border? _npStage, _stStage, _lpStage, _spStage, _sbStage;
     private Canvas? _npCanvas, _stCanvas, _lpCanvas, _spCanvas, _sbCanvas;
     private ModuleScene? _npScene, _stScene, _lpScene, _spScene, _sbScene;
@@ -49,11 +48,18 @@ public sealed partial class MainWindow
         return page switch { NowPlayingPage => _npMain!, StacksPage => _stMain!, SpotlightPage => _spMain!, SidebarPage => _sbMain!, _ => _lpMain! };
     }
 
-    private StackPanel ExtrasSide(int page)
+    // The previews also appear on Material. Their editors are only needed on the module page
+    // or when building the settings search index.
+    private FrameworkElement? SideFor(int page) => _sides[page] ??= page switch
     {
-        BuildExtras();
-        return page switch { NowPlayingPage => _npSide!, StacksPage => _stSide!, SpotlightPage => _spSide!, SidebarPage => _sbSide!, _ => _lpSide! };
-    }
+        NowPlayingPage => BuildNowPlayingSide(),
+        StacksPage => BuildStacksSide(),
+        LaunchpadPage => BuildLaunchpadSide(),
+        SpotlightPage => BuildSpotlightSide(),
+        SidebarPage => BuildSidebarSide(),
+        IconPackPage => IconPacksSide(),
+        _ => null,
+    };
 
     private ModuleScene? ExtrasScene(int page) => page switch
     {
@@ -85,11 +91,16 @@ public sealed partial class MainWindow
         CenterStack.Children.Insert(at, _lpMain);
         CenterStack.Children.Insert(at, _stMain);
         CenterStack.Children.Insert(at, _npMain);
-        _npSide = BuildNowPlayingSide();
-        _stSide = BuildStacksSide();
-        _stMain.Children.Add(BuildStacksGroup(isFile: false));
-        _stMain.Children.Add(BuildStacksGroup(isFile: true));
-        _npMain.Children.Add(BuildPlayers());
+        AddNavItem(NowPlayingPage, Icon.Music, "Now Playing", "12");
+        AddNavItem(StacksPage, Icon.Folder, "File Stacks", "10"); // the bar's order: the stack sits left of the tray
+        // Launchpad and Spotlight live under Modules, after Stage Manager; Sidebar sits under Menu bar.
+        AddNavItem(LaunchpadPage, Icon.LayoutGrid, "Launchpad", "5");
+        AddNavItem(SpotlightPage, Icon.Search, "Spotlight", "17");
+        AddNavItem(SidebarPage, Icon.LayoutSidebarRight, "Sidebar", "18");
+    }
+
+    private StackPanel BuildLaunchpadSide()
+    {
         _lpSwitch = Toggle("Launchpad", "Launchpad",
             "Opens every app, page by page, in one large window of glass, as on macOS.", (s, on) => s.Launchpad = on);
         _launchpadSwitch = Toggle("Show on the taskbar", "Show Launchpad on the taskbar", "", (s, on) => s.ShowLaunchpad = on);
@@ -100,27 +111,8 @@ public sealed partial class MainWindow
             tag => CurrentSettings.LaunchpadLayout = tag);
         _lpShortcut = Segments("launchpadshortcut", [("Alt+`", "alt+backquote"), ("Alt+L", "alt+l"), ("Off", "off")],
             tag => CurrentSettings.LaunchpadShortcut = tag);
-        _lpSide = Side("Launchpad", _lpSwitch, _launchpadSwitch, _lpHideLabelsSwitch, Row("Keyboard shortcut", _lpShortcut), Row("Display mode", _lpLayout),
+        return Side("Launchpad", _lpSwitch, _launchpadSwitch, _lpHideLabelsSwitch, Row("Keyboard shortcut", _lpShortcut), Row("Display mode", _lpLayout),
             Row("Material", _lpMaterial));
-        InspectorStack.Children.Add(_npSide);
-        InspectorStack.Children.Add(_stSide);
-        InspectorStack.Children.Add(_lpSide);
-        _spSide = BuildSpotlightSide();
-        InspectorStack.Children.Add(_spSide);
-        _sbSide = BuildSidebarSide();
-        InspectorStack.Children.Add(_sbSide);
-        // Each page reads the settings as it shows (they may have changed elsewhere since).
-        _npSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_npSide.Visibility == Visibility.Visible) LoadExtras(); });
-        _stSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_stSide.Visibility == Visibility.Visible) LoadExtras(); });
-        AddNavItem(NowPlayingPage, Icon.Music, "Now Playing", "12");
-        AddNavItem(StacksPage, Icon.Folder, "File Stacks", "10"); // the bar's order: the stack sits left of the tray
-        _lpSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_lpSide.Visibility == Visibility.Visible) LoadExtras(); });
-        // Launchpad and Spotlight live under Modules, after Stage Manager; Sidebar sits under Menu bar.
-        AddNavItem(LaunchpadPage, Icon.LayoutGrid, "Launchpad", "5");
-        _spSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_spSide.Visibility == Visibility.Visible) LoadExtras(); });
-        AddNavItem(SpotlightPage, Icon.Search, "Spotlight", "17");
-        _sbSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_sbSide.Visibility == Visibility.Visible) LoadExtras(); });
-        AddNavItem(SidebarPage, Icon.LayoutSidebarRight, "Sidebar", "18");
     }
 
     private StackPanel BuildSidebarSide()
@@ -390,6 +382,7 @@ public sealed partial class MainWindow
 
     private StackPanel BuildNowPlayingSide()
     {
+        _npMain!.Children.Add(BuildPlayers());
         _npSwitch = Toggle("Show on the taskbar", "Show now playing",
             "Right of the status entry, while a music or video app is playing. Its five bars move with the sound.", (s, on) => s.ShowNowPlaying = on);
         _npPausedSwitch = Toggle("Keep while paused", "Keep now playing while paused", "", (s, on) => s.NowPlayingShowPaused = on);
@@ -438,6 +431,8 @@ public sealed partial class MainWindow
 
     private StackPanel BuildStacksSide()
     {
+        _stMain!.Children.Add(BuildStacksGroup(isFile: false));
+        _stMain.Children.Add(BuildStacksGroup(isFile: true));
         _stSwitch = Toggle("Show on the taskbar", "Show file stacks",
             "Left of the tray: a click fans out the folders added here, a click on one opens it.", (s, on) => s.ShowFolderStacks = on);
         _stLayout = Segments("stacklayout", [("Fan", "fan"), ("List", "column")], tag => CurrentSettings.FolderStackLayout = tag);
@@ -552,47 +547,60 @@ public sealed partial class MainWindow
         bool was = _loading;
         _loading = true;
         var s = CurrentSettings;
-        _spSwitch?.IsOn = s.Spotlight;
-        _spTaskbarSwitch?.IsOn = s.ShowSpotlight;
-        _spWslSwitch?.IsOn = s.SpotlightWsl;
-        Check(_spShortcut, s.SpotlightShortcut is "ctrl+space" or "off" ? s.SpotlightShortcut : "alt+space");
-        ShowEnhancedSearch();
-        _sbSwitch?.IsOn = s.Sidebar;
-        _sbClipboardSwitch?.IsOn = s.SidebarClipboard;
-        _sbRecentSwitch?.IsOn = s.SidebarRecent;
-        _sbShelfSwitch?.IsOn = s.SidebarShelf;
-        Check(_sbShortcut, s.SidebarShortcut is "alt+v" or "off" ? s.SidebarShortcut : "ctrl+alt+v");
-        Check(_sbClipSource, s.SidebarClipboardSource == "atrium" ? "atrium" : "system");
-        Check(_sbClipLimit, s.SidebarClipboardLimit);
-        _sbClipPaused?.IsOn = s.SidebarClipboardPaused;
-        Check(_sbRecentLimit, s.SidebarRecentLimit);
-        UpdateSidebarControls();
-        _lpSwitch?.IsOn = s.Launchpad;
-        _launchpadSwitch?.IsOn = s.ShowLaunchpad;
-        _lpHideLabelsSwitch?.IsOn = s.LaunchpadHideLabels;
-        Check(_lpLayout, s.LaunchpadLayout == "fullscreen" ? "fullscreen" : "window");
-        Check(_lpShortcut, s.LaunchpadShortcut is "alt+l" or "off" ? s.LaunchpadShortcut : "alt+backquote");
-        Check(_lpMaterial, s.LaunchpadMaterial == "tint" ? "tint" : "bar");
-        _npSwitch?.IsOn = s.ShowNowPlaying;
-        _npPausedSwitch?.IsOn = s.NowPlayingShowPaused;
-        Check(_npMotion, MotionTags.Contains(s.NowPlayingMotion) ? s.NowPlayingMotion : "normal");
-        Check(_npRhythm, s.NowPlayingRhythm == "loop" ? "loop" : "live");
-        Check(_npLyrics, s.NowPlayingLyrics);
-        Check(_npLyricsSize, s.DesktopLyricsSize);
-        Check(_npLyricsStyle, s.DesktopLyricsStyle);
-        Check(_npLyricsFont, s.DesktopLyricsFont);
-        _npLyricsShown?.IsOn = s.DesktopLyrics;
-        _npLyricsTranslation?.IsOn = s.DesktopLyricsTranslation;
-        _npLyricsImmersive?.IsOn = s.DesktopLyricsImmersive;
-        _npLyricsLocked?.IsOn = s.DesktopLyricsLocked;
-        UpdateLyricsRows();
-        RefreshPlayers();
-        _stSwitch?.IsOn = s.ShowFolderStacks;
-        Check(_stLayout, s.FolderStackLayout == "column" ? "column" : "fan");
-        int max = StackMaxima.MinBy(n => Math.Abs(n - s.FolderStackMax));
-        Check(_stMax, max.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        FillStackList(isFile: false);
-        FillStackList(isFile: true);
+        switch (_page)
+        {
+            case SpotlightPage:
+                _spSwitch?.IsOn = s.Spotlight;
+                _spTaskbarSwitch?.IsOn = s.ShowSpotlight;
+                _spWslSwitch?.IsOn = s.SpotlightWsl;
+                Check(_spShortcut, s.SpotlightShortcut is "ctrl+space" or "off" ? s.SpotlightShortcut : "alt+space");
+                ShowEnhancedSearch();
+                break;
+            case SidebarPage:
+                _sbSwitch?.IsOn = s.Sidebar;
+                _sbClipboardSwitch?.IsOn = s.SidebarClipboard;
+                _sbRecentSwitch?.IsOn = s.SidebarRecent;
+                _sbShelfSwitch?.IsOn = s.SidebarShelf;
+                Check(_sbShortcut, s.SidebarShortcut is "alt+v" or "off" ? s.SidebarShortcut : "ctrl+alt+v");
+                Check(_sbClipSource, s.SidebarClipboardSource == "atrium" ? "atrium" : "system");
+                Check(_sbClipLimit, s.SidebarClipboardLimit);
+                _sbClipPaused?.IsOn = s.SidebarClipboardPaused;
+                Check(_sbRecentLimit, s.SidebarRecentLimit);
+                UpdateSidebarControls();
+                break;
+            case LaunchpadPage:
+                _lpSwitch?.IsOn = s.Launchpad;
+                _launchpadSwitch?.IsOn = s.ShowLaunchpad;
+                _lpHideLabelsSwitch?.IsOn = s.LaunchpadHideLabels;
+                Check(_lpLayout, s.LaunchpadLayout == "fullscreen" ? "fullscreen" : "window");
+                Check(_lpShortcut, s.LaunchpadShortcut is "alt+l" or "off" ? s.LaunchpadShortcut : "alt+backquote");
+                Check(_lpMaterial, s.LaunchpadMaterial == "tint" ? "tint" : "bar");
+                break;
+            case NowPlayingPage:
+                _npSwitch?.IsOn = s.ShowNowPlaying;
+                _npPausedSwitch?.IsOn = s.NowPlayingShowPaused;
+                Check(_npMotion, MotionTags.Contains(s.NowPlayingMotion) ? s.NowPlayingMotion : "normal");
+                Check(_npRhythm, s.NowPlayingRhythm == "loop" ? "loop" : "live");
+                Check(_npLyrics, s.NowPlayingLyrics);
+                Check(_npLyricsSize, s.DesktopLyricsSize);
+                Check(_npLyricsStyle, s.DesktopLyricsStyle);
+                Check(_npLyricsFont, s.DesktopLyricsFont);
+                _npLyricsShown?.IsOn = s.DesktopLyrics;
+                _npLyricsTranslation?.IsOn = s.DesktopLyricsTranslation;
+                _npLyricsImmersive?.IsOn = s.DesktopLyricsImmersive;
+                _npLyricsLocked?.IsOn = s.DesktopLyricsLocked;
+                UpdateLyricsRows();
+                RefreshPlayers();
+                break;
+            case StacksPage:
+                _stSwitch?.IsOn = s.ShowFolderStacks;
+                Check(_stLayout, s.FolderStackLayout == "column" ? "column" : "fan");
+                int max = StackMaxima.MinBy(n => Math.Abs(n - s.FolderStackMax));
+                Check(_stMax, max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                FillStackList(isFile: false);
+                FillStackList(isFile: true);
+                break;
+        }
         _loading = was;
     }
 

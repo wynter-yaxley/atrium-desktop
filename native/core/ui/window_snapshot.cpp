@@ -89,7 +89,8 @@ IconImage SoftShadow(int w, int h)
     return IconImage::FromBgra(outW, outH, std::move(px));
 }
 
-WindowPicture BuildWindowPictureFromBgra(const uint8_t* src, int sw, int sh, int stride, int tw, int th, float radius, bool shadow)
+namespace {
+WindowPicture MakePicture(const uint8_t* src, int sw, int sh, int stride, int tw, int th, float radius, bool shadow)
 {
     if (!src || sw <= 0 || sh <= 0 || tw <= 0 || th <= 0 || stride < sw * 4)
         return {};
@@ -152,6 +153,19 @@ WindowPicture BuildWindowPictureFromBgra(const uint8_t* src, int sw, int sh, int
     return p;
 }
 
+} // namespace
+
+WindowPicture BuildWindowPictureFromBgra(const uint8_t* src, int sw, int sh, int stride, int tw, int th, float radius, bool shadow)
+{
+    // A failed full-size allocation must not discard an already completed thumbnail.
+    try {
+        return MakePicture(src, sw, sh, stride, tw, th, radius, shadow);
+    } catch (const std::bad_alloc&) {
+        Log(L"snapshot: not enough memory for %dx%d picture", tw, th);
+        return {};
+    }
+}
+
 namespace {
 
 // The window's own corners, px: rounded on Windows 11 (unless maximized, or the app asks otherwise),
@@ -189,7 +203,7 @@ WindowPicture BuildPictures(HWND window, const uint8_t* src, int pw, int ph, int
     const float f = std::min({1.f, float(maxWidth) / float(pw), float(maxHeight) / float(ph)});
     const int tw = std::max(1, int(std::lround(pw * f))), th = std::max(1, int(std::lround(ph * f)));
     WindowPicture result = BuildWindowPictureFromBgra(src, pw, ph, stride, tw, th, radius);
-    if (largeMax > 0 && large) {
+    if (result.ok && largeMax > 0 && large) {
         // Near the window's own size, with its own corners: where it flies to its place.
         const float g = std::min(1.f, float(largeMax) / float(std::max(pw, ph)));
         const int lw = std::max(1, int(std::lround(pw * g))), lh = std::max(1, int(std::lround(ph * g)));
@@ -221,6 +235,8 @@ WindowPicture TryPrintWindow(HWND window, const RECT& win, const RECT& frame, in
     HDC screen = GetDC(nullptr);
     HDC dc = CreateCompatibleDC(screen);
     HBITMAP dib = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib)
+        pwErr = GetLastError();
     ReleaseDC(nullptr, screen);
     if (!dc || !dib || !bits) {
         if (dib)
@@ -246,8 +262,11 @@ WindowPicture TryPrintWindow(HWND window, const RECT& win, const RECT& frame, in
         const uint8_t* src = static_cast<const uint8_t*>(bits) + (size_t(part.top) * ww + part.left) * 4;
         // Nothing came (some windows cannot be printed), or one plain colour (a window that has not
         // drawn itself yet): fall back to Windows.Graphics.Capture.
-        if (pw > 0 && ph > 0 && !Blank(src, pw, ph, ww * 4))
+        if (pw > 0 && ph > 0 && !Blank(src, pw, ph, ww * 4)) {
             result = BuildPictures(window, src, pw, ph, ww * 4, maxWidth, maxHeight, radius, largeMax, large);
+            if (!result.ok)
+                pwErr = ERROR_NOT_ENOUGH_MEMORY;
+        }
     }
     SelectObject(dc, old);
     DeleteObject(dib);
@@ -283,7 +302,7 @@ WindowPicture Capture(HWND window, int maxWidth, int maxHeight, float radius, in
     bool printed = false;
     DWORD pwErr = 0;
     WindowPicture result = TryPrintWindow(window, win, frame, maxWidth, maxHeight, radius, largeMax, large, stopEvent, printed, pwErr);
-    if (result.ok)
+    if (result.ok || pwErr == ERROR_NOT_ENOUGH_MEMORY || pwErr == ERROR_OUTOFMEMORY || pwErr == ERROR_COMMITMENT_LIMIT)
         return result;
     if (!CanPrintWindow(window)) {
         LogCaptureFailure(logged, window, L"CanPrintWindow false", ww, wh);

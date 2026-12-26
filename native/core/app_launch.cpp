@@ -149,7 +149,7 @@ LPARAM SettingsWidgetTarget(const std::wstring& widget, bool addFrom)
     const unsigned long parsed = std::wcstoul(widget.c_str(), &end, 16);
     if (errno == ERANGE || end != widget.c_str() + widget.size())
         return 0;
-    const uint32_t id = static_cast<uint32_t>(parsed);
+    const auto id = static_cast<uint32_t>(parsed);
     return id == 0 ? 0 : (addFrom ? -static_cast<LPARAM>(id) : static_cast<LPARAM>(id));
 }
 

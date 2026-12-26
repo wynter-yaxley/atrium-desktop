@@ -397,6 +397,17 @@ ResponseState CaptureResponse(const std::wstring& exe, DWORD targetPid, tray::Ac
     return state;
 }
 
+bool IsTrayOwnerForeground(const std::wstring& exe, DWORD targetPid)
+{
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground)
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(foreground, &pid);
+    std::map<DWORD, ResponseOwner> owned;
+    return pid != 0 && ClassifyResponsePid(pid, targetPid, exe, owned) == ResponseOwner::Match;
+}
+
 bool ResponseChanged(const ResponseState& before, const ResponseState& after, tray::Action action)
 {
     for (HWND h : after.menus)
@@ -894,8 +905,7 @@ template<class AcquireFn, class InvokeFn, class ObserveFn>
 void TryOverflowClickRetry(IUIAutomation* uia, HANDLE stopEvent, tray::Action action, tray_detail::Found*& target, tray::ShellSession& session,
                            tray::DispatchResult& result, AcquireFn&& acquire, InvokeFn&& invoke, ObserveFn&& observe)
 {
-    if (action == tray::Action::Right || result.outcome != tray::Outcome::Unavailable ||
-        (target && ((target->promoted && target->element) || target->toolbar)) || session != tray_detail::ReadShellSession())
+    if (session != tray_detail::ReadShellSession())
         return;
     HWND beforeOverflow = tray_detail::OverflowWindow();
     const bool wasOverflowVisible = beforeOverflow && IsWindowVisible(beforeOverflow);
@@ -962,7 +972,8 @@ void TrayModel::RunClickJob(IUIAutomation* uia, const Job& job, const tray::Shel
         Log(L"tray: click reacquire resolved=%d", target != nullptr);
         result = tray::Dispatch(job.action, target && target->toolbar, invoke, observe);
     }
-    TryOverflowClickRetry(uia, stopEvent_, job.action, target, session, result, acquire, invoke, observe);
+    if (tray_detail::ShouldRetryInOverflow(job.action, result.outcome, resolved.reason, target))
+        TryOverflowClickRetry(uia, stopEvent_, job.action, target, session, result, acquire, invoke, observe);
     if (job.action == tray::Action::Right && target && target->element && tray::ShouldAttemptPointerRightFallback(result, target->toolbar != nullptr) &&
         session == tray_detail::ReadShellSession()) {
         const HRESULT hr = PointerRightClick(uia, *target, stopEvent_, notify_, msg_);
@@ -980,16 +991,9 @@ void TrayModel::RunClickJob(IUIAutomation* uia, const Job& job, const tray::Shel
         return;
     }
     bool observed = result.outcome == tray::Outcome::Observed;
-    if (!observed && job.action == tray::Action::DoubleContinuation) {
-        // The first click of a double-click may have already activated the app window (#449).
-        if (HWND fg = GetForegroundWindow()) {
-            DWORD fgPid = 0;
-            GetWindowThreadProcessId(fg, &fgPid);
-            std::map<DWORD, ResponseOwner> owned;
-            if (fgPid != 0 && ClassifyResponsePid(fgPid, targetPid, job.icon.exe, owned) == ResponseOwner::Match)
-                observed = true;
-        }
-    }
+    // The first click of a double-click may have already activated the app window (#449).
+    if (!observed && job.action == tray::Action::DoubleContinuation)
+        observed = IsTrayOwnerForeground(job.icon.exe, targetPid);
     if (!observed && job.action != tray::Action::Right && !job.icon.exe.empty() && !tray::IsShellExplorerExe(job.icon.exe) &&
         tray::ShouldAllowExeForegroundFallback(job.allowProgramWake))
         observed = ForegroundExisting(job.icon.exe, targetPid, stopEvent_), Log(L"tray: click foreground-existing observed=%d", observed);

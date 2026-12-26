@@ -142,7 +142,12 @@ bool AppCatalog::IsLaunchable(const CatalogApp& app)
     return !NotAnAppShortcut(app);
 }
 
-AppCatalog::AppCatalog(HWND notify, UINT readyMsg) : notify_(notify), msg_(readyMsg), stopEvent_(CreateEventW(nullptr, TRUE, FALSE, nullptr)), refresh_(true)
+// A catalog without a notification window stays idle until its owner explicitly requests a refresh.
+AppCatalog::AppCatalog(HWND notify, UINT readyMsg)
+    : notify_(notify),
+      msg_(readyMsg),
+      stopEvent_(CreateEventW(nullptr, TRUE, FALSE, nullptr)),
+      refresh_(notify != nullptr)
 {
     if (!stopEvent_)
         winrt::throw_last_error();

@@ -422,7 +422,7 @@ $banned = [ordered]@{
 # Counted per file; a file may never hold more than its baseline.
 $ratcheted = [ordered]@{
     'catch-all'      = @('catch\s*\(\.\.\.\)', 'catch what can be thrown, at the boundary that can act on it')
-    'try'            = @('\btry\s*\{', 'exceptions belong at API boundaries (WinRT, std::stoi), not around internal calls')
+    'try'            = @('\btry\s*\{', 'handle only WinRT errors or return a fallback on allocation failure')
     'sleep'          = @('\bSleep\s*\(', 'wait on an event or a timer')
     'goto'           = @('\bgoto\b', 'structure the loop')
     'detach'         = @('\.detach\s*\(', 'join threads on shutdown or manage lifetime explicitly')
@@ -434,6 +434,9 @@ $catchStartRx = [regex]::new('\G\s*(catch\s*\()', [System.Text.RegularExpression
 $winRtCatchRx = [regex]::new('^catch\s*\(\s*(?:const\s+)?(?:winrt::)?hresult_error(?:\s*[&*]|\s+\w+|\s*\))',
     [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 
+# C++/WinRT maps E_OUTOFMEMORY to std::bad_alloc. Allow explicit fallback returns only.
+$allocCatchRx = [regex]::new('^catch\s*\(\s*const\s+std::bad_alloc\s*&\s*\w*\s*\)$', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+
 function Find-BalancedClose([string]$text, [int]$openIdx, [char]$open, [char]$close) {
     $depth = 0
     for ($i = $openIdx; $i -lt $text.Length; $i++) {
@@ -444,7 +447,7 @@ function Find-BalancedClose([string]$text, [int]$openIdx, [char]$open, [char]$cl
     -1
 }
 
-function Count-NonWinRtTry([string[]]$codeLines) {
+function Count-NonBoundaryTry([string[]]$codeLines) {
     $text = $codeLines -join "`n"
     $tryMatches = $tryStartRx.Matches($text)
     if (-not $tryMatches.Count) { return 0 }
@@ -454,25 +457,27 @@ function Count-NonWinRtTry([string[]]$codeLines) {
         if ($pos -lt 0) { $count++; continue }
         $pos++
         $catchCount = 0
-        $allWinRt = $true
+        $boundaryOnly = $true
         while ($true) {
             $cm = $catchStartRx.Match($text, $pos)
             if (-not $cm.Success) { break }
             $catchStart = $cm.Groups[1].Index
             $parenClose = Find-BalancedClose $text ($catchStart + $cm.Groups[1].Length - 1) '(' ')'
-            if ($parenClose -lt 0) { $allWinRt = $false; break }
-            if (-not $winRtCatchRx.IsMatch($text.Substring($catchStart, $parenClose - $catchStart + 1))) {
-                $allWinRt = $false
-            }
+            if ($parenClose -lt 0) { $boundaryOnly = $false; break }
+            $handler = $text.Substring($catchStart, $parenClose - $catchStart + 1)
             $catchCount++
             $pos = $parenClose + 1
             while ($pos -lt $text.Length -and [char]::IsWhiteSpace($text[$pos])) { $pos++ }
-            if ($pos -ge $text.Length -or $text[$pos] -ne '{') { $allWinRt = $false; break }
+            if ($pos -ge $text.Length -or $text[$pos] -ne '{') { $boundaryOnly = $false; break }
             $bodyClose = Find-BalancedClose $text $pos '{' '}'
-            if ($bodyClose -lt 0) { $allWinRt = $false; break }
+            if ($bodyClose -lt 0) { $boundaryOnly = $false; break }
+            if (-not $winRtCatchRx.IsMatch($handler)) {
+                $body = $text.Substring($pos + 1, $bodyClose - $pos - 1)
+                if (-not $allocCatchRx.IsMatch($handler) -or $body -cnotmatch '\breturn\s+[^;\s][^;]*;\s*$') { $boundaryOnly = $false }
+            }
             $pos = $bodyClose + 1
         }
-        if ($catchCount -eq 0 -or -not $allWinRt) { $count++ }
+        if ($catchCount -eq 0 -or -not $boundaryOnly) { $count++ }
     }
     $count
 }
@@ -599,7 +604,7 @@ foreach ($rel in $native) {
     foreach ($rule in $ratcheted.Keys) {
         if ($rule -eq 'detach' -and -not $coreRel) { continue }
         $n = if ($rule -eq 'try') {
-            Count-NonWinRtTry $codeLines
+            Count-NonBoundaryTry $codeLines
         } else {
             $targetLines = if ($rule -eq 'commented-code') { $lines } else { $codeLines }
             @($targetLines | Where-Object { $_ -cmatch $ratcheted[$rule][0] }).Count

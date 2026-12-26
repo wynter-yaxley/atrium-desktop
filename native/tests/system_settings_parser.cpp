@@ -33,6 +33,21 @@ std::string NodePage(const std::string& page, const std::string& group = {})
 
 } // namespace
 
+TEST(SystemSettingsParserTest, SecurityPagesUseTheirOwnProtocolAndStaySearchable)
+{
+    const auto apps = Parse(Entry("AAA_SettingsPageSecurityVirusThreat", NodePage("SettingsPageSecurityVirusThreat"), "病毒和威胁防护") +
+                            Entry("AAA_SettingsPageSecurityDeviceProtection", NodePage("SettingsPageSecurityDeviceProtection"), "设备保护"));
+    ASSERT_EQ(apps.size(), 2U);
+    for (const auto& app : apps) {
+        const bool threat = app.name == L"病毒和威胁防护";
+        EXPECT_TRUE(IsPrimarySystemSearchApp(app));
+        const auto request = CatalogLaunchRequest(app);
+        EXPECT_EQ(request.kind, LaunchTargetKind::Uri);
+        EXPECT_EQ(request.target, threat ? L"windowsdefender://threat" : L"windowsdefender://devicesecurity");
+        EXPECT_TRUE(AppCatalog::MatchesPrepared(app, AppCatalog::PrepareQuery(threat ? L"Virus & threat protection" : L"Device security")));
+    }
+}
+
 TEST(SystemSettingsParserTest, APageOpensByItsPublicUri)
 {
     const auto apps = Parse(Entry("AAA_SettingsPageNetworkProxy", NodePage("SettingsPageNetworkProxy"), "Proxy"));

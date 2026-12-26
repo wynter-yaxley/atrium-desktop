@@ -118,9 +118,9 @@ bool Spotlight::MouseMessage(UINT m, WPARAM w, LPARAM l, POINT pt, LRESULT& resu
         field_.HandleMessage(m, w, l, result);
         if (scrollDragging_)
             return true;
-        scopeHover_ = -1;
         revealHover_ = false;
-        if (hover_ != -1 || headerActionHover_ != -1 || sourceHover_ != -1 || scrollHover_) {
+        if (hover_ != -1 || headerActionHover_ != -1 || sourceHover_ != -1 || scopeHover_ != -1 || scrollHover_) {
+            scopeHover_ = -1;
             hover_ = -1;
             headerActionHover_ = -1;
             sourceHover_ = -1;

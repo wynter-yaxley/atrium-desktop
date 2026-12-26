@@ -188,7 +188,7 @@ void StartMenu::Rebuild(bool probeCustomPaths)
         folderClosing_ = naming_ = false;
     if (allApps_)
         list_ = AllApps();
-    if (!query_.empty())
+    if (!search_.Text().empty())
         results_ = Results();
     page_ = std::clamp(page_, 0, Pages() - 1);
 }
@@ -196,7 +196,7 @@ void StartMenu::Rebuild(bool probeCustomPaths)
 std::vector<StartMenu::Row> StartMenu::Results() const
 {
     std::vector<Row> out;
-    const AppCatalog::PreparedQuery q = AppCatalog::PrepareQuery(query_);
+    const AppCatalog::PreparedQuery q = AppCatalog::PrepareQuery(search_.Text());
     // Folders first (by name or initials), then the apps.
     for (size_t i = 0; i < tiles_.size(); ++i)
         if (tiles_[i].folder && AppCatalog::MatchesPrepared(CatalogApp{tiles_[i].name}, q))
@@ -208,8 +208,8 @@ std::vector<StartMenu::Row> StartMenu::Results() const
     FilterHiddenSystemSearchResults(apps, apps_, layout_.hidden);
     // Names that start with the query first, then the other matches.
     std::ranges::stable_partition(apps, [&](const CatalogApp& a) {
-        return CompareStringEx(LOCALE_NAME_USER_DEFAULT, NORM_IGNORECASE, a.name.c_str(), int(std::min(a.name.size(), query_.size())), query_.c_str(),
-                               int(query_.size()), nullptr, nullptr, 0) == CSTR_EQUAL;
+        return CompareStringEx(LOCALE_NAME_USER_DEFAULT, NORM_IGNORECASE, a.name.c_str(), int(std::min(a.name.size(), search_.Text().size())),
+                               search_.Text().c_str(), int(search_.Text().size()), nullptr, nullptr, 0) == CSTR_EQUAL;
     });
     DeduplicateSystemSearchResults(apps);
     for (CatalogApp& a : apps)
@@ -277,7 +277,7 @@ void StartMenu::ShowHidden()
 {
     // The A-Z list, at its hidden apps.
     allApps_ = true;
-    query_.clear();
+    search_.Reset();
     results_.clear();
     list_ = AllApps();
     sel_ = -1;

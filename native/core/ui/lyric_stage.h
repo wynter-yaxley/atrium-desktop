@@ -139,7 +139,7 @@ private:
     winrt::com_ptr<ID2D1LinearGradientBrush> GlowBrush(Canvas& c, const Row& row, const LyricInk& ink, float opacity) const;
     static void DrawOutline(ID2D1DeviceContext* d2d, Word& w, ID2D1Brush* brush);
     void DrawWords(Canvas& c, std::vector<Word>& words, float track, const LyricLine* line, double posMs, ID2D1Brush* brush, D2D1_POINT_2F origin) const;
-    void PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, double posMs, const LyricInk& ink) const;
+    void PaintMotes(Canvas& c, const Row& row, D2D1_POINT_2F origin, double posMs, const LyricInk& ink);
     float EchoType(const Echo& e) const;  // its type size, px
     float EchoTrack(const Echo& e) const; // between its letters, px before its size
     float EchoWidth(const Echo& e) const; // px, as it is now
@@ -167,6 +167,9 @@ private:
     double lastMs_ = 0;
     winrt::com_ptr<IDWriteFactory> dwrite_;
     winrt::com_ptr<ID2D1Device> device_;      // the outlines' and the picture's
+    winrt::com_ptr<ID2D1SolidColorBrush> solid_; // echo masks and desktop shadow
+    std::array<winrt::com_ptr<ID2D1RadialGradientBrush>, 3> motes_;
+    std::array<D2D1_COLOR_F, 3> moteColors_{};
     winrt::com_ptr<ID2D1Bitmap1> picture_;    // desktop: a line's words, for its shadow and light
 };
 

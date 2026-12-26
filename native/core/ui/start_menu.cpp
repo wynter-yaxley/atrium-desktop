@@ -73,6 +73,7 @@ LoadedAccount ReadAccountDetails()
 
 StartMenu::StartMenu(HINSTANCE instance, TaskModel& tasks, AppCatalog& catalog)
     : surface_(instance, L"Atrium Start", true),
+      search_(surface_, kCaretTimer, {{}, Icon::Search, true, false, false, 64}),
       tasks_(tasks),
       catalog_(catalog),
       layout_(LoadStartLayout()),
@@ -80,6 +81,7 @@ StartMenu::StartMenu(HINSTANCE instance, TaskModel& tasks, AppCatalog& catalog)
       rows_(kStartGrids[layout_.size].rows),
       grid_(layout_.size)
 {
+    search_.onChanged = [this] { SearchChanged(); };
     surface_.SetMaterial(MaterialSurface::Start);
     surface_.paint = [this](Canvas& c) { Paint(c); };
     surface_.message = [this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); };
@@ -301,10 +303,8 @@ void StartMenu::Open(RECT bar, RECT logo, HWND previous)
 {
     previous_ = previous;
     bar_ = bar;
-    query_.clear();
-    composition_.clear();
-    searchFocused_ = false;
-    caretX_ = kSearchX + 46;
+    search_.SetPlaceholder(Tr(L"Search apps and folders"), false);
+    search_.Reset();
     results_.clear();
     allApps_ = scrubbing_ = false;
     page_ = 0;
@@ -355,8 +355,6 @@ void StartMenu::Open(RECT bar, RECT logo, HWND previous)
     if (onOpenChanged)
         onOpenChanged(true);
     SetTimer(surface_.Hwnd(), kStatusTimer, 2000, nullptr);
-    if (const UINT blink = GetCaretBlinkTime(); blink != INFINITE)
-        SetTimer(surface_.Hwnd(), kCaretTimer, std::max(1u, blink), nullptr);
     Log(L"start: opened (%zu apps, %zu tiles, %s)", apps_.size(), tiles_.size(), catalog_.Loaded() ? L"catalog ready" : L"catalog loading");
 }
 
@@ -371,9 +369,7 @@ void StartMenu::Close(bool launched)
         EndResize();
     FinishNaming(true);
     KillTimer(surface_.Hwnd(), kStatusTimer);
-    KillTimer(surface_.Hwnd(), kCaretTimer);
-    composition_.clear();
-    searchFocused_ = false;
+    search_.SetFocused(false);
     catalog_.SetVisibleIcons(VisibleIconsOwner::Start, {});
     askedIcons_.clear();
     powerOpen_ = false;
@@ -533,10 +529,9 @@ void StartMenu::Activate(const std::wstring& id)
     } else if (id == L"sync") {
         OpenSyncMenu();
     } else if (id == L"allapps") {
-        allApps_ = query_.empty() ? !allApps_ : true;
-        query_.clear();
-        composition_.clear();
-        searchFocused_ = false;
+        allApps_ = search_.Text().empty() ? !allApps_ : true;
+        search_.Reset();
+        search_.SetFocused(false);
         results_.clear();
         if (allApps_)
             list_ = AllApps();
@@ -554,9 +549,8 @@ void StartMenu::Activate(const std::wstring& id)
     } else if (id == L"fcard" || id == L"resize" || id == L"azbar" || id == L"search") {
         // The folder's card itself, the grip, the search field: nothing to do on a click.
     } else if (id == L"clear") {
-        query_.clear();
-        composition_.clear();
-        searchFocused_ = false;
+        search_.Reset();
+        search_.SetFocused(false);
         results_.clear();
         sel_ = -1;
         Restage();
@@ -598,7 +592,7 @@ void StartMenu::MoveSelection(int dx, int dy)
             return;
         int at = int(std::ranges::find(selectable, sel_) - selectable.begin());
         if (sel_ < 0)
-            at = !query_.empty() ? 0 : -1;
+            at = !search_.Text().empty() ? 0 : -1;
         int step = dy + dx;
         at = std::clamp(at < 0 ? 0 : at + step, 0, int(selectable.size()) - 1);
         sel_ = selectable[size_t(at)];
@@ -636,7 +630,7 @@ void StartMenu::EnsureVisible()
         scrollTarget_ = top + kRowH - viewH;
 }
 
-void StartMenu::PlaceIme()
+void StartMenu::PlaceNamingIme()
 {
     float s = surface_.Scale();
     if (HIMC imc = ImmGetContext(surface_.Hwnd())) {
@@ -644,11 +638,10 @@ void StartMenu::PlaceIme()
         RECT win{};
         GetWindowRect(surface_.Hwnd(), &win);
         POINT origin{surface_.Rect().left - win.left + OffsetXPx(), surface_.Rect().top - win.top + OffsetPx()};
-        // Below the field being typed in: the search, or the folder's name.
         const D2D1_RECT_F f = FolderRect();
-        const bool appNaming = naming_ && !namingKey_.starts_with(L"folder:");
-        const float x = appNaming ? namingRect_.left : naming_ ? (f.left + f.right) / 2 - 60 : (caretX_ > 0 ? caretX_ : kSearchX + 46);
-        const float y = appNaming ? namingRect_.bottom + 4 : naming_ ? f.top + 50 : kSearchTop + kSearchH + 4;
+        const bool appNaming = !namingKey_.starts_with(L"folder:");
+        const float x = appNaming ? namingRect_.left : (f.left + f.right) / 2 - 60;
+        const float y = appNaming ? namingRect_.bottom + 4 : f.top + 50;
         const POINT pos{origin.x + LONG(x * s), origin.y + LONG(y * s)};
         COMPOSITIONFORM cf{CFS_POINT, pos, {}};
         ImmSetCompositionWindow(imc, &cf);
@@ -658,61 +651,17 @@ void StartMenu::PlaceIme()
     }
 }
 
-bool StartMenu::ImeMessage(UINT m, WPARAM w, LPARAM l, LRESULT& result)
-{
-    if (naming_) {
-        if (m == WM_IME_STARTCOMPOSITION)
-            PlaceIme();
-        return false;
-    }
-    switch (m) {
-    case WM_IME_SETCONTEXT: result = DefWindowProcW(surface_.Hwnd(), m, w, l & ~LPARAM(ISC_SHOWUICOMPOSITIONWINDOW)); return true;
-    case WM_IME_STARTCOMPOSITION:
-        searchFocused_ = true;
-        surface_.Invalidate();
-        PlaceIme();
-        result = 0;
-        return true;
-    case WM_IME_COMPOSITION:
-        if (l & GCS_COMPSTR) {
-            if (HIMC imc = ImmGetContext(surface_.Hwnd())) {
-                const LONG bytes = ImmGetCompositionStringW(imc, GCS_COMPSTR, nullptr, 0);
-                composition_.assign(bytes > 0 ? size_t(bytes) / sizeof(wchar_t) : 0, L'\0');
-                if (bytes > 0) {
-                    const LONG got = ImmGetCompositionStringW(imc, GCS_COMPSTR, composition_.data(), DWORD(bytes));
-                    composition_.resize(got > 0 ? size_t(got) / sizeof(wchar_t) : 0);
-                }
-                ImmReleaseContext(surface_.Hwnd(), imc);
-            }
-            searchFocused_ = searchFocused_ || !composition_.empty();
-        } else if (l == 0 || (l & GCS_RESULTSTR)) {
-            composition_.clear();
-        }
-        surface_.Invalidate();
-        PlaceIme();
-        if (l & GCS_RESULTSTR)
-            return false; // DefWindowProcW posts WM_CHAR for the committed text
-        result = 0;
-        return true;
-    case WM_IME_ENDCOMPOSITION:
-        composition_.clear();
-        surface_.Invalidate();
-        PlaceIme();
-        result = 0;
-        return true;
-    default: return false;
-    }
-}
-
 bool StartMenu::TimerMessage(WPARAM w)
 {
+    if (w == kCaretTimer && naming_) {
+        surface_.Invalidate();
+        return true;
+    }
     if (w == kStatusTimer && onStatusRequest)
         onStatusRequest();
     else if (w == kDragTimer)
         DragTick();
-    else if (w == kCaretTimer && searchFocused_ && !naming_)
-        surface_.Invalidate();
-    return w == kStatusTimer || w == kDragTimer || w == kCaretTimer;
+    return w == kStatusTimer || w == kDragTimer;
 }
 
 bool StartMenu::NamingChar(wchar_t ch)
@@ -749,6 +698,31 @@ void StartMenu::HandleExternalMouseDown(LPARAM l)
     Close(false);
 }
 
+bool StartMenu::HandleTextInput(UINT m, WPARAM w, LPARAM l, LRESULT& result)
+{
+    if (m == WM_CHAR)
+        return HandleChar(w, result);
+    if (m == WM_KEYDOWN) {
+        if (!naming_) {
+            if ((w == VK_BACK && !search_.Empty()) || ((GetKeyState(VK_CONTROL) & 0x8000) && (w == 'V' || w == 'A')))
+                search_.SetFocused(true);
+            if (search_.HandleMessage(m, w, l, result))
+                return true;
+        }
+        return HandleKeyDown(w);
+    }
+
+    // A folder being renamed owns the IME until editing finishes.
+    if (naming_) {
+        if (m == WM_IME_STARTCOMPOSITION)
+            PlaceNamingIme();
+        return false;
+    }
+    if (m == WM_IME_STARTCOMPOSITION)
+        search_.SetFocused(true);
+    return search_.HandleMessage(m, w, l, result);
+}
+
 bool StartMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
 {
     // Mouse positions in the menu's coordinates (the panel's corner, lower in the window).
@@ -780,7 +754,7 @@ bool StartMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
             Close(false);
         }
         return false;
-    case WM_TIMER: return TimerMessage(w);
+    case WM_TIMER: return search_.HandleMessage(m, w, l, result) || TimerMessage(w);
     case WM_SETCURSOR:
         if (LOWORD(l) == HTCLIENT && (sizing_ || hover_ == L"resize")) {
             const BarEdge edge = EdgeOf(bar_);
@@ -789,8 +763,12 @@ bool StartMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
             return true;
         }
         return false;
-    case WM_MOUSEMOVE: return HandleMouseMove(w, pt);
+    case WM_MOUSEMOVE:
+        if (!sizing_ && !drag_.on && !scrubbing_ && search_.HandleMessage(m, w, MAKELPARAM(pt.x, pt.y), result))
+            return true;
+        return HandleMouseMove(w, pt);
     case WM_MOUSELEAVE:
+        search_.ClearHover();
         tracking_ = false;
         if (!drag_.on && !sizing_ && !scrubbing_) {
             hover_.clear();
@@ -798,9 +776,19 @@ bool StartMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
         }
         surface_.Invalidate();
         return true;
-    case WM_LBUTTONDOWN: return HandleLeftDown(pt, content);
-    case WM_LBUTTONUP: return HandleLeftUp(pt);
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+        if (!powerOpen_ && folder_ < 0 && search_.Contains(pt)) {
+            FinishNaming(true);
+            return search_.HandleMessage(m, w, MAKELPARAM(pt.x, pt.y), result);
+        }
+        return HandleLeftDown(pt, content);
+    case WM_LBUTTONUP:
+        if (search_.Capturing())
+            return search_.HandleMessage(m, w, MAKELPARAM(pt.x, pt.y), result);
+        return HandleLeftUp(pt);
     case WM_CAPTURECHANGED:
+        search_.HandleMessage(m, w, l, result);
         if (drag_.on || drag_.armed)
             EndDrag(false);
         if (sizing_)
@@ -819,9 +807,9 @@ bool StartMenu::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
     case WM_IME_SETCONTEXT:
     case WM_IME_STARTCOMPOSITION:
     case WM_IME_COMPOSITION:
-    case WM_IME_ENDCOMPOSITION: return ImeMessage(m, w, l, result);
-    case WM_KEYDOWN: return HandleKeyDown(w);
-    case WM_CHAR: return HandleChar(w, result);
+    case WM_IME_ENDCOMPOSITION:
+    case WM_KEYDOWN:
+    case WM_CHAR: return HandleTextInput(m, w, l, result);
     default: return false;
     }
 }

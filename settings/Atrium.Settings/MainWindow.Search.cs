@@ -39,12 +39,13 @@ public sealed partial class MainWindow
         var resources = Application.Current.Resources;
         var row = (Style)resources["RowTitleStyle"];
         var section = (Style)resources["SectionStyle"];
+        var paths = new HashSet<string>(StringComparer.Ordinal);
         void Add(int page, FrameworkElement element, string key)
         {
             if (string.IsNullOrWhiteSpace(key)) return;
             string title = Loc.T(key);
             string path = title == pages[page] ? title : $"{title}  ·  {pages[page]}";
-            if (_settingsIndex.Any(x => x.Path == path)) return;
+            if (!paths.Add(path)) return;
             _settingsIndex.Add(new(page, element, title, pages[page], path));
         }
         void Visit(int page, FrameworkElement e)
@@ -77,8 +78,9 @@ public sealed partial class MainWindow
             // The page's own heading is not a row title: name it too, so "icon pack" finds the page.
             if (i == IconPackPage && _iconPacksMain is { } iconPacks) Add(i, iconPacks, "Icon pack");
             if (i == 8) continue;
+            var side = SideFor(i); // also creates the player and stack lists in their main pages
             Visit(i, _mains[i]);
-            if (_sides[i] is { } side) Visit(i, side);
+            if (side != null) Visit(i, side);
         }
     }
 

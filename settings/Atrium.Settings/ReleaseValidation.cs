@@ -37,6 +37,8 @@ internal static class ReleaseValidation
         using var archive = ZipFile.OpenRead(zipPath);
         if (archive.Entries.Count > maxEntries)
             throw new InvalidDataException($"Zip archive exceeds entry limit ({archive.Entries.Count} > {maxEntries}).");
+        // Preflight the whole package before creating files. Extract only to the paths checked here.
+        var entries = new List<(ZipArchiveEntry Entry, string Path)>(archive.Entries.Count);
         long declaredTotal = 0;
         foreach (var entry in archive.Entries)
         {
@@ -52,13 +54,13 @@ internal static class ReleaseValidation
             if (entry.Length < 0 || entry.Length > maxTotalUncompressedBytes - declaredTotal)
                 throw new InvalidDataException($"Zip archive exceeds uncompressed size limit ({maxTotalUncompressedBytes} bytes).");
             declaredTotal += entry.Length;
+            entries.Add((entry, fullPath));
         }
         Directory.CreateDirectory(destRoot);
         byte[] buffer = new byte[81920];
         long totalBytes = 0;
-        foreach (var entry in archive.Entries)
+        foreach (var (entry, fullPath) in entries)
         {
-            string fullPath = Path.GetFullPath(Path.Combine(destRoot, entry.FullName));
             if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
             {
                 Directory.CreateDirectory(fullPath);

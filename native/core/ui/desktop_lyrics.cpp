@@ -4,7 +4,6 @@
 #include "design_tokens.h"
 #include "motion.h"
 #include "shell/displays.h"
-#include "ui/immersive_light.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +34,8 @@ void DesktopLyrics::Configure(const Options& options)
         return;
     options_ = options;
     stage_.SetStyle(Style());
+    if (!options_.on || !options_.immersive)
+        light_ = {};
     surface_.SetClickThrough(options_.locked || options_.immersive);
     if (options_.on)
         SetTimer(surface_.Hwnd(), kWatchTimer, 1000, nullptr);
@@ -189,7 +190,7 @@ void DesktopLyrics::PaintBand(Canvas& c, float w, float h, double dt)
     const auto toward = [&](float& value, bool on) { value = std::clamp(value + float(dt / kLightMs) * (on ? 1.f : -1.6f), 0.f, 1.f); };
     toward(lit_, band_);
     toward(words_, band_ && active_);
-    PaintImmersiveLight(c, {w, h}, ink_.colors, pulse_.Now(), c.now, motion::EaseOut(lit_));
+    light_.Paint(c, {w, h}, ink_.colors, pulse_.Now(), c.now, motion::EaseOut(lit_));
     if (words_ > 0) {
         if (words_ < 1)
             c.D2D()->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), words_),
