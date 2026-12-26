@@ -7,9 +7,9 @@
 
     <Border x:Name="Card" Visibility="Collapsed" Opacity="0" MaxWidth="760" HorizontalAlignment="Center"
             CornerRadius="16" Padding="16,12,12,12" BorderThickness="1"
-            Background="{ThemeResource CardBrush}" local:ContinuousCorners.Paint="{ThemeResource CardBrush}"
-            BorderBrush="{ThemeResource CardStrokeBrush}" local:ContinuousCorners.Edge="{ThemeResource CardStrokeBrush}"
-            local:ContinuousCorners.Enabled="True"
+            Background="{ThemeResource CardBrush}"
+            BorderBrush="{ThemeResource CardStrokeBrush}"
+            local:ContinuousCorners.Exclude="True"
             PointerEntered="OnPointerEntered" PointerExited="OnPointerExited">
         <Border.RenderTransform>
             <TranslateTransform x:Name="Slide" Y="-8" />

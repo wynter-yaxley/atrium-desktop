@@ -645,7 +645,7 @@
         </Setter>
     </Style>
     <!-- Tooltips (CONTROLS.md): Footnote in a 24-tall capsule. -->
-    <Style TargetType="ToolTip">
+    <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="8,3,8,4" />

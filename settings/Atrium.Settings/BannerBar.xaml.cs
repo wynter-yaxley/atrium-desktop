@@ -18,7 +18,7 @@ public sealed partial class BannerBar : UserControl
     {
         InitializeComponent();
         Card.Shadow = new ThemeShadow();
-        Card.Translation = new Vector3(0, 0, 16);
+        Card.Translation = new Vector3(0, 0, 8);
         _dismiss = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Design.ControlBannerDismiss) };
         _dismiss.Tick += (_, _) =>
         {
