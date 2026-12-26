@@ -470,6 +470,8 @@ public sealed partial class MainWindow : Window, IDisposable
         ImeStatusSwitch.IsOn = CurrentSettings.ImeStatus;
         ImeBubbleSwitch.IsOn = CurrentSettings.ImeBubble;
         ImeBubbleSwitch.IsEnabled = CurrentSettings.ImeStatus;
+        ImeBubbleWithBarSwitch.IsOn = CurrentSettings.ImeBubbleWithBar;
+        ImeBubbleWithBarSwitch.IsEnabled = CurrentSettings.ImeStatus && CurrentSettings.ImeBubble;
         bool notifyCorner = BarSettings.NotifyCorners.Contains(CurrentSettings.NotifyPlacement);
         if (notifyCorner) _notifyCorner = CurrentSettings.NotifyPlacement;
         (notifyCorner ? NotifyAtCorner : NotifyAtDock).IsChecked = true;
@@ -631,6 +633,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_loading) return;
         CurrentSettings.ImeStatus = ImeStatusSwitch.IsOn;
         ImeBubbleSwitch.IsEnabled = ImeStatusSwitch.IsOn; // the bubble announces what the status reads
+        ImeBubbleWithBarSwitch.IsEnabled = ImeBubbleSwitch.IsEnabled && ImeBubbleSwitch.IsOn;
         Changed();
     }
 
@@ -692,7 +695,12 @@ public sealed partial class MainWindow : Window, IDisposable
         GenieSpeedRow.Visibility = GenieSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
     });
     private void OnGenieSpeedChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.GenieSpeed = t); }
-    private void OnImeBubbleToggled(object s, RoutedEventArgs e) => Set(x => x.ImeBubble = ImeBubbleSwitch.IsOn);
+    private void OnImeBubbleToggled(object s, RoutedEventArgs e)
+    {
+        Set(x => x.ImeBubble = ImeBubbleSwitch.IsOn);
+        ImeBubbleWithBarSwitch.IsEnabled = ImeBubbleSwitch.IsEnabled && ImeBubbleSwitch.IsOn;
+    }
+    private void OnImeBubbleWithBarToggled(object s, RoutedEventArgs e) => Set(x => x.ImeBubbleWithBar = ImeBubbleWithBarSwitch.IsOn);
     private void OnBarDodgeToggled(object s, RoutedEventArgs e) => Set(x => x.BarDodge = BarDodgeSwitch.IsOn);
     private void OnBarReserveToggled(object s, RoutedEventArgs e) => Set(x => x.BarReserve = BarReserveSwitch.IsOn);
     private void OnBarFullscreenHideToggled(object s, RoutedEventArgs e) => Set(x => x.BarFullscreenHide = BarFullscreenHideSwitch.IsOn);

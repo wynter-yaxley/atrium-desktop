@@ -165,6 +165,7 @@
     "stageExcluded": {"type": "stringArray", "default": ["snippingtool.exe", "screenclippinghost.exe", "microsoft.screensketch_"]},
     "imeStatus": {"type": "bool", "default": true},
     "imeBubble": {"type": "bool", "default": true},
+    "imeBubbleWithBar": {"type": "bool", "default": false},
     "hideTaskbar": {"type": "bool", "default": true},
     "hideTaskbarKeepWindow": {"type": "bool", "default": false},
     "genieMinimize": {"type": "bool", "default": false},

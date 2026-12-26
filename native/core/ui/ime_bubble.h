@@ -1,10 +1,10 @@
-// The one-shot IME bubble: while the bar of the display a window types in is
-// hidden, a change of the input method or its Chinese/English state announces
-// itself as a liquid glass bubble at the bottom of that display — it swells in,
-// drifts up a little, bursts into foam and is gone. Same material and adaptive
-// ink as every popup (the bar's render thread draws the glass, the bubble
-// itself being several pieces like the stage's drag carrier); the window never
-// takes focus or input.
+// The one-shot IME bubble: a change of the input method, its Chinese/English
+// state or CapsLock announces itself as a liquid glass bubble at the bottom of
+// that display, whether the bar is shown or hidden — it swells in, drifts up a
+// little, bursts into foam and is gone. Same material and adaptive ink as every
+// popup (the bar's render thread draws the glass, the bubble itself being
+// several pieces like the stage's drag carrier); the window never takes focus
+// or input.
 //
 // Quick successive changes merge the bubble rather than restart it, as real
 // bubbles do: each merge is one step larger (a logarithmic size in the number

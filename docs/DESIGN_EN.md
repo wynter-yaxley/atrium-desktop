@@ -643,7 +643,7 @@ When switching input methods, a liquid-glass bubble emerges at the bottom centre
 | Float | 700 ms, drifting 10 upward with a subtle breath |
 | Burst | Swells, then breaks into scattering droplets and fades out over 440 ms |
 
-Bubble diameter is 64; rapid switches merge new smaller bubbles, growing the diameter logarithmically up to 102. Uses the popup glass and ink. Suppressed while the taskbar is visible (the glyph is already on the bar).
+Bubble diameter is 64; rapid switches merge new smaller bubbles, growing the diameter logarithmically up to 102. Uses the popup glass and ink. Suppressed by default while the taskbar is visible (the glyph is already on the bar); can be enabled in Settings.
 
 ### 14 Popups
 

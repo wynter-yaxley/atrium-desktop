@@ -12,9 +12,9 @@ public sealed partial class MainWindow
 {
     // ---- The input method: its entry on the bar, stepping through the languages ----
 
-    // With the bubble on (imeBubble), each change also rises over the bar as the bubble does while the
-    // bar is hidden: it swells up from below, floats, swells once more and bursts into drops, on the
-    // core's timeline (native/core/ui/ime_bubble_model.h).
+    // With the bubble on (imeBubble), each change also rises over the bar: it swells up from below,
+    // floats, swells once more and bursts into drops, on the core's timeline
+    // (native/core/ui/ime_bubble_model.h).
     private sealed class ImeScene : ModuleScene
     {
         private static readonly string[] Glyphs = ["中", "a", "A"];

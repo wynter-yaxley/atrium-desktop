@@ -121,6 +121,7 @@ internal sealed partial class BarSettings
             ["notifyFullscreen"] = NotifyFullscreen,
             ["imeStatus"] = ImeStatus,
             ["imeBubble"] = ImeBubble,
+            ["imeBubbleWithBar"] = ImeBubbleWithBar,
             ["notifyListener"] = NotifyListener,
             ["notifyWeChat"] = NotifyWeChat,
             ["wechatBlockOfficial"] = WeChatBlockOfficial,
@@ -388,6 +389,7 @@ internal sealed partial class BarSettings
         s.NotifyFullscreen = Flag("notifyFullscreen", f.NotifyFullscreen);
         s.ImeStatus = Flag("imeStatus", f.ImeStatus);
         s.ImeBubble = Flag("imeBubble", f.ImeBubble);
+        s.ImeBubbleWithBar = Flag("imeBubbleWithBar", f.ImeBubbleWithBar);
         // Version 1 files saved the old default (off): from version 2 it is on (as in the core).
         bool v1 = o?["version"] is JsonValue ver && ver.TryGetValue(out double vn) && vn < 2;
         s.NotifyListener = v1 ? f.NotifyListener : Flag("notifyListener", f.NotifyListener);

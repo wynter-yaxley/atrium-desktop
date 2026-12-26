@@ -376,6 +376,11 @@ TEST(DisplaySettingsTest, StageDragMergeAndFlags)
     EXPECT_TRUE(defaults.imeBubble && Settings::FromJson(LR"({"imeBubble":false})", Settings{}, parsed) && !parsed.imeBubble &&
                 Settings::FromJson(parsed.ToJson(), Settings{}, parsed) && !parsed.imeBubble)
         << "imeBubble is on by default, and off survives saving";
+    EXPECT_FALSE(defaults.imeBubbleWithBar) << "imeBubbleWithBar is off by default";
+    EXPECT_TRUE(Settings::FromJson(LR"({"imeBubbleWithBar":true})", Settings{}, parsed) && parsed.imeBubbleWithBar &&
+                Settings::FromJson(parsed.ToJson(), Settings{}, parsed) && parsed.imeBubbleWithBar)
+        << "imeBubbleWithBar survives saving";
+    EXPECT_TRUE(Settings::FromJson(LR"({})", parsed, parsed) && parsed.imeBubbleWithBar) << "partial updates retain enabled imeBubbleWithBar";
     EXPECT_TRUE(defaults.barReserve && defaults.barFullscreenHide &&
                 Settings::FromJson(LR"({"barReserve":false,"barFullscreenHide":false})", Settings{}, parsed) && !parsed.barReserve &&
                 !parsed.barFullscreenHide && Settings::FromJson(parsed.ToJson(), Settings{}, parsed) && !parsed.barReserve && !parsed.barFullscreenHide)

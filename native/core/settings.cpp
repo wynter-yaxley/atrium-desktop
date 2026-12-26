@@ -197,6 +197,7 @@ void ReadBarSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"notifyFullscreen", s.notifyFullscreen);
     flag(L"imeStatus", s.imeStatus);
     flag(L"imeBubble", s.imeBubble);
+    flag(L"imeBubbleWithBar", s.imeBubbleWithBar);
 }
 
 void ReadModuleSettingsJson(const json::JsonObject& o, Settings& s)
@@ -652,6 +653,7 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     flag(L"notifyFullscreen", s.notifyFullscreen);
     flag(L"imeStatus", s.imeStatus);
     flag(L"imeBubble", s.imeBubble);
+    flag(L"imeBubbleWithBar", s.imeBubbleWithBar);
     flag(L"notifyListener", s.notifyListener);
     flag(L"notifyWeChat", s.notifyWeChat);
     flag(L"wechatBlockOfficial", s.wechatBlockOfficial);

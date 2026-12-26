@@ -159,10 +159,7 @@ ImeWatcher::ImeWatcher(HWND window, UINT message)
       wake_(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
       caps_((GetKeyState(VK_CAPITAL) & 0x0001) != 0), // initial latch on the UI thread; keyboard hook tracks toggles
       foreground_(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT)),
-      // CHANGE is not watched: it fires for every composition and candidate
-      // change, which would read the IME on every key of a sentence. Shift and
-      // Ctrl+Space cover the middle/English switch.
-      ime_(SetWinEventHook(EVENT_OBJECT_IME_SHOW, EVENT_OBJECT_IME_HIDE, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT)),
+      ime_(SetWinEventHook(EVENT_OBJECT_IME_SHOW, EVENT_OBJECT_IME_CHANGE, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT)),
       keyToken_(KeyboardHook::Instance().Add(&ImeWatcher::OnKey, this))
 {
     g_watcher = this;
@@ -203,14 +200,19 @@ void ImeWatcher::Run()
     SetThreadDescription(GetCurrentThread(), L"Atrium IME");
     ImeStatus last; // the last complete read: carried through a stalled one
     HWND lastForeground = nullptr;
+    constexpr DWORD kSettleMs = 80;
+    bool pending = false;
     while (!stop_) {
-        WaitForSingleObject(wake_, INFINITE);
+        const DWORD wait = WaitForSingleObject(wake_, pending ? kSettleMs : INFINITE);
         if (stop_)
             break;
-        // One read for a burst: a switch fires the IME window's event, may
-        // move the foreground and comes with a key. Events during the wait and
-        // the read set the event again for the next round.
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        if (wait == WAIT_OBJECT_0) {
+            pending = true;
+            continue;
+        }
+        if (wait != WAIT_TIMEOUT || !pending)
+            continue;
+        pending = false;
         HWND foreground = GetForegroundWindow();
         if (!foreground)
             continue;
@@ -243,7 +245,7 @@ void CALLBACK ImeWatcher::OnWinEvent(HWINEVENTHOOK, DWORD event, HWND, LONG, LON
 {
     if (!g_watcher)
         return;
-    if (event == EVENT_SYSTEM_FOREGROUND || (event >= EVENT_OBJECT_IME_SHOW && event <= EVENT_OBJECT_IME_HIDE))
+    if (event == EVENT_SYSTEM_FOREGROUND || (event >= EVENT_OBJECT_IME_SHOW && event <= EVENT_OBJECT_IME_CHANGE))
         g_watcher->Wake();
 }
 
@@ -269,10 +271,28 @@ bool ImeWatcher::OnKey(void* context, DWORD vk, DWORD /*scan*/, bool /*extended*
             self->caps_ = !self->caps_.load();
         }
     }
-    // Atrium's Win key hook replays the Space of Win+Space itself: the Win key
-    // is already up when the replay arrives, so the combination check no longer sees it.
-    const bool mod = vk == VK_SPACE && down && ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN) | GetAsyncKeyState(VK_CONTROL)) & 0x8000) != 0;
-    if (ImeShouldWakeOnKey(vk, down, mod, extraInfo == kAtriumSyntheticKey))
+    const bool synthetic = extraInfo == kAtriumSyntheticKey;
+    // Win+Space commits when Win is released, so track the combination in key order instead of
+    // racing GetAsyncKeyState.
+    if ((vk == VK_LWIN || vk == VK_RWIN) && !synthetic) {
+        if (down) {
+            self->winDown_ = true;
+        } else {
+            self->winDown_ = false;
+            if (self->winSpace_) {
+                self->winSpace_ = false;
+                self->Wake();
+                return false;
+            }
+        }
+    }
+    if (vk == VK_SPACE && down && self->winDown_)
+        self->winSpace_ = true;
+    // Atrium's Win key hook replays the Space of Win+Space after Win is already up, so the tracked
+    // state cannot see it; the synthetic flag covers that path.
+    const bool mod =
+        vk == VK_SPACE && down && (self->winDown_ || ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN) | GetAsyncKeyState(VK_CONTROL)) & 0x8000) != 0);
+    if (ImeShouldWakeOnKey(vk, down, mod, synthetic))
         self->Wake();
     return false; // never swallow a key
 }

@@ -46,24 +46,26 @@ namespace atrium {
 
 namespace {
 
-// A settled change also shows in the bottom bubble, but only while the bar on
-// that display is hidden — its input method entry already shows the glyph
-// otherwise. A fullscreen window in front (a game, a video: it covers the
-// screen, not just its work area) keeps the bubble quiet.
+// A settled change shows in the bottom bubble while the taskbar on that display is hidden,
+// or whenever imeBubbleWithBar is on. With Atrium's taskbar off, Windows' taskbar already
+// shows the input language, so no bubble. A fullscreen window in front (a game, a video: it
+// covers the screen, not just its work area) keeps the bubble quiet.
 void ShowImeBubble(HWND foreground, const ImeStatus& status)
 {
     if (!g_app.barOn.value_or(true) || !g_app.ime || !g_app.imeBubble)
         return; // the bar is off with Windows' taskbar back: it shows its own
     const HMONITOR monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
-    Bar* bar = g_app.bar && g_app.bar->Monitor() == monitor ? g_app.bar.get() : nullptr;
-    if (!bar)
-        for (const auto& secondary : g_app.secondaryBars)
-            if (secondary->Monitor() == monitor) {
-                bar = secondary.get();
-                break;
-            }
-    if (bar && bar->ShownOnScreen())
-        return;
+    if (!g_app.imeBubbleWithBar) {
+        Bar* bar = g_app.bar && g_app.bar->Monitor() == monitor ? g_app.bar.get() : nullptr;
+        if (!bar)
+            for (const auto& secondary : g_app.secondaryBars)
+                if (secondary->Monitor() == monitor) {
+                    bar = secondary.get();
+                    break;
+                }
+        if (bar && bar->ShownOnScreen())
+            return;
+    }
     MONITORINFO info{sizeof(info)};
     if (!GetMonitorInfoW(monitor, &info))
         return;

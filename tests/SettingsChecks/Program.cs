@@ -87,6 +87,10 @@ var bubbleOff = BarSettings.FromJson(JsonNode.Parse("""{"imeBubble":false}""")!.
 Require(new BarSettings().ImeBubble && !bubbleOff.ImeBubble &&
         !BarSettings.FromJson(bubbleOff.ToJson(), new()).ImeBubble && !new BarSettings().SameAs(bubbleOff),
     "The input method bubble is on by default, and off survives a round trip and marks the settings dirty.");
+var bubbleWithBar = BarSettings.FromJson(JsonNode.Parse("""{"imeBubbleWithBar":true}""")!.AsObject(), new());
+Require(!new BarSettings().ImeBubbleWithBar && bubbleWithBar.ImeBubbleWithBar &&
+        BarSettings.FromJson(bubbleWithBar.ToJson(), new()).ImeBubbleWithBar && !new BarSettings().SameAs(bubbleWithBar),
+    "Showing the bubble with the taskbar is off by default, and on survives a round trip and marks the settings dirty.");
 Require(!BarSettings.FromJson([], new()).HoverRise, "Old files must keep the glass flat.");
 Require(BarSettings.FromJson([], new() { HoverRise = true }).HoverRise, "Partial updates must retain enabled hover rise.");
 Require(!BarSettings.FromJson([], settings).HoverRise, "Partial updates must retain disabled hover rise.");

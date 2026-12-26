@@ -69,6 +69,7 @@ void ApplyImeSettings(const Settings& s)
     const bool menuBarIme = MenuBarShowsIme(s.menuBar, s.menuBarItems);
     g_app.imeOn = ShouldEnableImeWatcher(s.bar, s.imeStatus, s.menuBar, s.menuBarItems);
     g_app.imeBubble = s.imeBubble;
+    g_app.imeBubbleWithBar = s.imeBubbleWithBar;
     if (!s.imeBubble && g_app.ime)
         g_app.ime->Cancel();
     if (g_app.imeOn && !g_app.imeWatcher) {
