@@ -200,19 +200,14 @@ void ImeWatcher::Run()
     SetThreadDescription(GetCurrentThread(), L"Atrium IME");
     ImeStatus last; // the last complete read: carried through a stalled one
     HWND lastForeground = nullptr;
-    constexpr DWORD kSettleMs = 80;
-    bool pending = false;
+    ImeReadSchedule schedule;
     while (!stop_) {
-        const DWORD wait = WaitForSingleObject(wake_, pending ? kSettleMs : INFINITE);
-        if (stop_)
+        const DWORD wait = WaitForSingleObject(wake_, schedule.timeout);
+        if (stop_ || wait == WAIT_FAILED)
             break;
-        if (wait == WAIT_OBJECT_0) {
-            pending = true;
+        if (!schedule.Advance(wait, toggle_.load()))
             continue;
-        }
-        if (wait != WAIT_TIMEOUT || !pending)
-            continue;
-        pending = false;
+        const bool toggle = toggle_.exchange(false);
         HWND foreground = GetForegroundWindow();
         if (!foreground)
             continue;
@@ -220,7 +215,7 @@ void ImeWatcher::Run()
         ImeStatus status = QueryImeStatus(focus);
         if (status.Empty() && focus != foreground)
             status = QueryImeStatus(asked = foreground);
-        if (toggle_.exchange(false) && status.reliable) {
+        if (toggle && status.reliable) {
             if (!Switch(asked, status))
                 std::this_thread::sleep_for(std::chrono::milliseconds(50)); // WM_INPUTLANGCHANGEREQUEST is posted; let the foreground thread process it
             status = QueryImeStatus(asked);

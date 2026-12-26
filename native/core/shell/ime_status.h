@@ -93,17 +93,23 @@ bool ImeShouldWakeOnKey(DWORD vk, bool down, bool switchModifierDown, bool synth
 // messages carry a deadline. `askIme` false reads the identity alone.
 ImeStatus QueryImeStatus(HWND foreground, bool askIme = true);
 
-// The events that may have changed the state: the foreground changing, the IME
-// window showing, hiding or changing (EVENT_OBJECT_IME_SHOW/HIDE/CHANGE), and
-// the keys that switch it (Shift, CapsLock, Win+Space, Ctrl+Space). The reader
-// debounces on the trailing edge: it reads once the events go quiet for a short
-// settle window, so EVENT_OBJECT_IME_CHANGE — which also fires for every
-// composition/candidate update — never causes a read per key of a sentence. A
-// burst of typing reads nothing until it stops; a switch is read right after it
-// settles. A read runs on its own thread — the control messages cross into the
-// foreground process and may block — and only the finished result is posted to
-// `window` as `message` (a Sample*, owned by the receiver). No polling: with
-// nothing switching, nothing is read.
+// IME_CHANGE also fires for composition and candidate updates. Coalesce passive
+// events until they settle. A click requests a switch and reads back its result
+// immediately, satisfying any pending refresh in the same pass.
+struct ImeReadSchedule {
+    DWORD timeout = INFINITE;
+
+    bool Advance(DWORD wait, bool toggle)
+    {
+        const bool ready = wait == WAIT_TIMEOUT || toggle;
+        timeout = ready ? INFINITE : 80;
+        return ready;
+    }
+};
+
+// The control messages cross into the foreground process and may block. Only
+// the finished result is posted to `window` as `message` (a Sample*, owned by
+// the receiver). No polling while idle.
 class ImeWatcher {
 public:
     struct Sample {

@@ -68,9 +68,10 @@ void ApplyImeSettings(const Settings& s)
     const bool barIme = s.bar && s.imeStatus;
     const bool menuBarIme = MenuBarShowsIme(s.menuBar, s.menuBarItems);
     g_app.imeOn = ShouldEnableImeWatcher(s.bar, s.imeStatus, s.menuBar, s.menuBarItems);
-    g_app.imeBubble = s.imeBubble;
+    // The menu bar can keep the watcher alive independently of the taskbar indicator.
+    g_app.imeBubble = s.ImeBubbleEnabled();
     g_app.imeBubbleWithBar = s.imeBubbleWithBar;
-    if (!s.imeBubble && g_app.ime)
+    if (!g_app.imeBubble && g_app.ime)
         g_app.ime->Cancel();
     if (g_app.imeOn && !g_app.imeWatcher) {
         g_app.imeWatcher = std::make_unique<ImeWatcher>(g_app.host, WM_IME_STATE);
@@ -80,8 +81,6 @@ void ApplyImeSettings(const Settings& s)
         g_app.imeWatch.Reset();
         ForBars([](Bar& bar) { bar.SetIme(L""); });
         ForMenuBars([](MenuBar& bar) { bar.SetIme(L""); });
-        if (g_app.ime)
-            g_app.ime->Cancel(); // a bubble already on screen goes with the setting, not when its life ends
     }
     if (!barIme) {
         ForBars([](Bar& bar) { bar.SetIme(L""); });

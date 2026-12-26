@@ -1,4 +1,5 @@
 #include "shell/ime_status.h"
+#include "settings.h"
 #include "ui/menu_bar.h"
 
 #include <gtest/gtest.h>
@@ -92,6 +93,46 @@ TEST(ImeStatusTest, WakeKeys)
     EXPECT_TRUE(ImeShouldWakeOnKey(VK_SPACE, true, false, true)) << "replayed Win+Space down wakes";
     EXPECT_FALSE(ImeShouldWakeOnKey(VK_SPACE, true, false, false)) << "plain Space does not wake";
     EXPECT_TRUE(!ImeShouldWakeOnKey('A', true, false, false) && !ImeShouldWakeOnKey('A', false, false, false)) << "typing keys never wake";
+}
+
+TEST(ImeStatusTest, ClickInterruptsCompositionAndLeavesNoRefreshTimer)
+{
+    ImeReadSchedule schedule;
+    EXPECT_EQ(schedule.timeout, INFINITE);
+    EXPECT_TRUE(schedule.Advance(WAIT_OBJECT_0, true)) << "an idle click switches on the first wake";
+    EXPECT_EQ(schedule.timeout, INFINITE);
+
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_FALSE(schedule.Advance(WAIT_OBJECT_0, false)) << "candidate updates restart the quiet interval";
+        EXPECT_EQ(schedule.timeout, 80u);
+    }
+    EXPECT_TRUE(schedule.Advance(WAIT_OBJECT_0, true)) << "a click does not wait for the burst to end";
+    EXPECT_EQ(schedule.timeout, INFINITE) << "the switch reads back its own result";
+
+    EXPECT_FALSE(schedule.Advance(WAIT_OBJECT_0, false));
+    EXPECT_EQ(schedule.timeout, 80u);
+    EXPECT_TRUE(schedule.Advance(WAIT_TIMEOUT, false)) << "the next passive burst still refreshes once";
+    EXPECT_EQ(schedule.timeout, INFINITE);
+}
+
+TEST(ImeStatusTest, MenuBarWatcherDoesNotReactivateDisabledBubbles)
+{
+    Settings s;
+    s.bar = s.menuBar = true;
+    s.menuBarItems = {L"ime"};
+    s.imeStatus = s.imeBubble = s.imeBubbleWithBar = true;
+    EXPECT_TRUE(s.ImeBubbleEnabled());
+
+    s.imeStatus = false;
+    EXPECT_TRUE(ShouldEnableImeWatcher(s.bar, s.imeStatus, s.menuBar, s.menuBarItems));
+    EXPECT_FALSE(s.ImeBubbleEnabled()) << "the menu bar must not bypass the disabled taskbar indicator";
+    s.imeStatus = true;
+    EXPECT_TRUE(s.ImeBubbleEnabled() && s.imeBubbleWithBar) << "re-enabling the indicator restores the saved preference";
+    s.imeBubble = false;
+    EXPECT_FALSE(s.ImeBubbleEnabled()) << "the child option cannot enable its parent";
+    s.imeBubble = true;
+    s.bar = false;
+    EXPECT_FALSE(s.ImeBubbleEnabled()) << "Windows now shows the input language";
 }
 
 TEST(ImeStatusTest, MenuBarImeDecoupledFromDockImeStatus)
