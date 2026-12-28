@@ -55,32 +55,68 @@ std::wstring Text(HDEVINFO set, SP_DEVINFO_DATA& d, const DEVPROPKEY& key)
     return s;
 }
 
-BluetoothKind KindOf(const Container& c)
+bool StartsWithNoCase(std::wstring_view text, std::wstring_view prefix)
 {
-    const std::wstring& k = c.category;
-    if (k.starts_with(L"Communication.Headset") || k.starts_with(L"Multimedia.Headphone") || k.starts_with(L"Multimedia.Speaker") ||
-        k.find(L"Audio") != std::wstring::npos)
-        return BluetoothKind::Headset;
-    if (k.starts_with(L"Input.Gaming"))
-        return BluetoothKind::Gamepad;
-    if (k.starts_with(L"Input.Pen"))
-        return BluetoothKind::Pen;
-    if (k.starts_with(L"Communication.Phone"))
-        return BluetoothKind::Phone;
-    if (k.starts_with(L"Input.Keyboard") || c.keyboard)
-        return BluetoothKind::Keyboard;
-    if (k.starts_with(L"Input.Mouse") || k.starts_with(L"Input.Touchpad") || c.mouse)
-        return BluetoothKind::Mouse;
-    return BluetoothKind::Other;
+    return text.size() >= prefix.size() &&
+           CompareStringOrdinal(text.data(), static_cast<int>(prefix.size()), prefix.data(), static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL;
+}
+
+bool EqualsNoCase(std::wstring_view a, std::wstring_view b)
+{
+    return a.size() == b.size() && StartsWithNoCase(a, b);
+}
+
+bool ContainsNoCase(std::wstring_view text, std::wstring_view token)
+{
+    if (token.empty())
+        return true;
+    for (size_t i = 0; i + token.size() <= text.size(); ++i) {
+        if (CompareStringOrdinal(text.data() + i, static_cast<int>(token.size()), token.data(), static_cast<int>(token.size()), TRUE) == CSTR_EQUAL)
+            return true;
+    }
+    return false;
 }
 
 } // namespace
 
+bool IsBluetoothInstance(std::wstring_view instance)
+{
+    return StartsWithNoCase(instance, L"BTHENUM\\") || StartsWithNoCase(instance, L"BTHLE\\") || StartsWithNoCase(instance, L"BTHLEDEVICE\\");
+}
+
+bool IsBluetoothDeviceInstance(std::wstring_view instance)
+{
+    return StartsWithNoCase(instance, L"BTHENUM\\DEV_") || StartsWithNoCase(instance, L"BTHLE\\DEV_");
+}
+
+BluetoothKind ClassifyBluetoothContainer(std::wstring_view category, bool hasKeyboardHid, bool hasMouseHid)
+{
+    if (StartsWithNoCase(category, L"Communication.Headset") || StartsWithNoCase(category, L"Multimedia.Headphone") ||
+        StartsWithNoCase(category, L"Multimedia.Speaker") || ContainsNoCase(category, L"Audio"))
+        return BluetoothKind::Headset;
+    if (StartsWithNoCase(category, L"Input.Gaming"))
+        return BluetoothKind::Gamepad;
+    if (StartsWithNoCase(category, L"Input.Pen"))
+        return BluetoothKind::Pen;
+    if (StartsWithNoCase(category, L"Communication.Phone"))
+        return BluetoothKind::Phone;
+    if (StartsWithNoCase(category, L"Input.Mouse") || StartsWithNoCase(category, L"Input.Touchpad"))
+        return BluetoothKind::Mouse;
+    if (StartsWithNoCase(category, L"Input.Keyboard"))
+        return BluetoothKind::Keyboard;
+    if (hasMouseHid)
+        return BluetoothKind::Mouse;
+    if (hasKeyboardHid)
+        return BluetoothKind::Keyboard;
+    return BluetoothKind::Other;
+}
+
 std::vector<BluetoothBattery> ReadBluetoothBatteries()
 {
     // Every device present, grouped by the physical thing it belongs to (its container): the
-    // Bluetooth device itself gives the name and whether it is connected, any of its parts the
-    // battery, its keyboard or mouse (HID) parts what it is.
+    // Bluetooth device itself gives the name, whether it is connected and its container category;
+    // any of its parts the battery. The category names the device, since one mouse or keyboard may
+    // expose several HID collections; the HID parts are only the fallback when it is absent.
     std::map<GUID, Container, decltype([](const GUID& a, const GUID& b) { return memcmp(&a, &b, sizeof(GUID)) < 0; })> containers;
     HDEVINFO set = SetupDiGetClassDevsW(nullptr, nullptr, nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     if (set == INVALID_HANDLE_VALUE) {
@@ -94,8 +130,8 @@ std::vector<BluetoothBattery> ReadBluetoothBatteries()
         if (!Property(set, d, DEVPKEY_Device_ContainerId, container) || !SetupDiGetDeviceInstanceIdW(set, &d, id, MAX_DEVICE_ID_LEN, nullptr))
             continue;
         const std::wstring instance = id;
-        const bool bluetooth = instance.starts_with(L"BTHENUM\\") || instance.starts_with(L"BTHLE\\") || instance.starts_with(L"BTHLEDEVICE\\");
-        if (!bluetooth && !instance.starts_with(L"HID\\"))
+        const bool bluetooth = IsBluetoothInstance(instance);
+        if (!bluetooth && !StartsWithNoCase(instance, L"HID\\"))
             continue;
         Container& c = containers[container];
         if (bluetooth) {
@@ -103,7 +139,7 @@ std::vector<BluetoothBattery> ReadBluetoothBatteries()
             if (Property(set, d, kBatteryLevel, level) && level <= 100)
                 c.percent = std::max(c.percent, int(level));
         }
-        if (instance.starts_with(L"BTHENUM\\DEV_") || instance.starts_with(L"BTHLE\\DEV_")) {
+        if (IsBluetoothDeviceInstance(instance)) {
             c.device = true;
             DEVPROP_BOOLEAN on = DEVPROP_FALSE;
             c.connected |= Property(set, d, kConnected, on) && on == DEVPROP_TRUE;
@@ -117,16 +153,25 @@ std::vector<BluetoothBattery> ReadBluetoothBatteries()
                 c.category = std::move(category);
         }
         const std::wstring cls = Text(set, d, DEVPKEY_Device_Class);
-        c.keyboard |= cls == L"Keyboard";
-        c.mouse |= cls == L"Mouse";
+        c.keyboard |= EqualsNoCase(cls, L"Keyboard");
+        c.mouse |= EqualsNoCase(cls, L"Mouse");
     }
     if (const DWORD enumErr = GetLastError(); enumErr != ERROR_NO_MORE_ITEMS)
         Log(L"bluetooth: SetupDiEnumDeviceInfo failed (%lu)", enumErr);
     SetupDiDestroyDeviceInfoList(set);
     std::vector<BluetoothBattery> out;
-    for (auto& [guid, c] : containers)
-        if (c.device && c.connected && c.percent >= 0 && !c.name.empty())
-            out.push_back({c.name, KindOf(c), c.percent});
+    for (auto& [guid, c] : containers) {
+        if (!c.device || !c.connected || c.name.empty())
+            continue;
+        const BluetoothKind kind = ClassifyBluetoothContainer(c.category, c.keyboard, c.mouse);
+        const bool peripheral = kind == BluetoothKind::Headset || kind == BluetoothKind::Gamepad || kind == BluetoothKind::Keyboard ||
+                                kind == BluetoothKind::Mouse || kind == BluetoothKind::Pen;
+        // A connected keyboard, mouse, headset or gamepad belongs in the widget even when Windows
+        // has no battery level for it; other kinds need a reading to be listed.
+        if (c.percent < 0 && !peripheral)
+            continue;
+        out.push_back({c.name, kind, c.percent});
+    }
     std::ranges::sort(out, [](const BluetoothBattery& a, const BluetoothBattery& b) { return a.name < b.name; });
     return out;
 }

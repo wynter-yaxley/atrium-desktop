@@ -542,6 +542,7 @@ Icon BluetoothIcon(BluetoothKind k)
 
 // Bluetooth devices' batteries (macOS's Batteries widget): small, four rings, each the device's
 // symbol over its level; medium, four rows of symbol, name, bar and level. Red at 20 % or less.
+// A device whose battery Windows does not report keeps its place with an empty track and a dash.
 void PaintBluetooth(Canvas& c, WidgetSize size, const WidgetWorld& w, const Pal& p, float fw, float fh)
 {
     const Theme t = WidgetTheme(p);
@@ -561,27 +562,29 @@ void PaintBluetooth(Canvas& c, WidgetSize size, const WidgetWorld& w, const Pal&
                 kit::Ring(c, t, D2D1::Point2F(cx, cy), rad, 0.f, t.track);
                 continue;
             }
+            const bool known = devices[i].percent >= 0;
             const int pct = std::clamp(devices[i].percent, 0, 100);
-            kit::Ring(c, t, D2D1::Point2F(cx, cy), rad, float(pct) / 100.f, colour(pct));
+            kit::Ring(c, t, D2D1::Point2F(cx, cy), rad, known ? float(pct) / 100.f : 0.f, known ? colour(pct) : t.track);
             c.Icon(BluetoothIcon(devices[i].kind), D2D1::RectF(cx - rad, cy - rad, cx + rad, cy + rad), kIconSm, p.text);
-            c.Text(std::to_wstring(pct) + L"%", D2D1::RectF(cx - cw / 2, cy + rad + 4, cx + cw / 2, cy + rad + 20), design::kTypeFootnote, p.text,
-                   DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
+            c.Text(known ? std::to_wstring(pct) + L"%" : L"–", D2D1::RectF(cx - cw / 2, cy + rad + 4, cx + cw / 2, cy + rad + 20),
+                   design::kTypeFootnote, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
         }
         return;
     }
     const float rowH = (fh - 2 * kPad) / 4;
     for (size_t i = 0; i < n; ++i) {
         const float y = kPad + rowH * float(i), mid = y + rowH / 2;
+        const bool known = devices[i].percent >= 0;
         const int pct = std::clamp(devices[i].percent, 0, 100);
         c.Icon(BluetoothIcon(devices[i].kind), D2D1::RectF(kPad, mid - 12, kPad + 26, mid + 12), kIconSm, p.text);
         c.Text(devices[i].name, D2D1::RectF(kPad + 34, mid - 10, fw - kPad - 112, mid + 10), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         const D2D1_RECT_F track = D2D1::RectF(fw - kPad - 106, mid - 3, fw - kPad - 50, mid + 3);
         c.Fill(track, 3, p.track);
-        if (pct > 0)
+        if (known && pct > 0)
             c.Fill(D2D1::RectF(track.left, track.top, track.left + std::max(6.f, (track.right - track.left) * float(pct) / 100.f), track.bottom), 3,
                    colour(pct));
-        c.Text(std::to_wstring(pct) + L"%", D2D1::RectF(fw - kPad - 46, mid - 10, fw - kPad, mid + 10), design::kTypeBody, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-               2);
+        c.Text(known ? std::to_wstring(pct) + L"%" : L"–", D2D1::RectF(fw - kPad - 46, mid - 10, fw - kPad, mid + 10), design::kTypeBody, p.text,
+               DWRITE_FONT_WEIGHT_SEMI_BOLD, 2);
     }
 }
 
