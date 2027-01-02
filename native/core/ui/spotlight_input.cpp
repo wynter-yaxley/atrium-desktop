@@ -179,6 +179,11 @@ bool Spotlight::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
             OnFiles(uint32_t(w));
         result = 0;
         return true;
+    case kWslFilesMsg:
+        if (Visible() && !closing_)
+            OnWslFiles(uint32_t(w));
+        result = 0;
+        return true;
     case WM_TIMER:
         if (field_.HandleMessage(m, w, l, result))
             return true;

@@ -121,6 +121,11 @@ struct Settings {
     bool spotlightWsl = true; // search WSL home folders (and allow wsl:); off, WSL is never read
     bool SpotlightOnTaskbar() const { return spotlight && showSpotlight; }
     std::wstring spotlightShortcut = L"alt+space"; // alt+space | ctrl+space | off
+    bool spotlightEverything = false; // reuse an existing Everything 1.4/1.5 through SDK IPC
+    bool spotlightIndexer = false;    // allow AtriumIndexer's NTFS service for Spotlight
+    std::wstring spotlightEverythingPath; // retained for compatibility; the SDK IPC needs no path
+    double spotlightEverythingTimeoutMs = 5000; // per query
+    std::wstring spotlightEverythingFallback = L"userfolders"; // userfolders | none
     // Sidebar: clipboard history, recent files and a temporary shelf at one screen edge.
     bool sidebar = false;
     bool sidebarOnLeft = false; // right edge by default; kept opposite Stage Manager while both are on

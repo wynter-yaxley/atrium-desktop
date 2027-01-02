@@ -491,6 +491,13 @@ void ExtrasHost::ApplySpotlight(const Settings& s, float radius)
     else if (spotlightKeys_ == 0 && spotlightHook_ > 0)
         KeyboardHook::Instance().Remove(std::exchange(spotlightHook_, 0));
     spotlightOn_ = s.spotlight;
+    Spotlight::SearchOptions search;
+    search.everything = s.spotlightEverything;
+    search.indexer = s.spotlightIndexer;
+    search.everythingPath = s.spotlightEverythingPath;
+    search.everythingTimeoutMs = DWORD(std::clamp(s.spotlightEverythingTimeoutMs, 500.0, 30000.0));
+    search.fallbackUserFolders = s.spotlightEverythingFallback != L"none";
+    spotlight_.SetSearchOptions(search);
     spotlight_.SetRadius(radius);
     spotlight_.SetIncludeWsl(s.spotlightWsl);
     if (!spotlightOn_)

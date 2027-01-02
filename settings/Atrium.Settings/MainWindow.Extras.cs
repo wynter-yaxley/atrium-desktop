@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     private ModuleScene? _npScene, _stScene, _lpScene, _spScene, _sbScene;
     private ToggleTile? _npMenuBarSwitch, _spMenuBarSwitch; // MenuBarToggle
     private ToggleTile? _spTaskbarSwitch, _spWslSwitch;
+    private ToggleTile? _spEverythingSwitch;
     private ToggleTile? _lpSwitch, _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _stSwitch, _spSwitch, _spEnhancedSwitch;
     private ToggleTile? _sbSwitch, _sbClipboardSwitch, _sbRecentSwitch, _sbShelfSwitch;
     private TextBlock? _spEnhancedState;
@@ -273,8 +274,12 @@ public sealed partial class MainWindow
         // the menu bar's magnifier is on the menu bar's page
         _spTaskbarSwitch = Toggle("Show on the taskbar", "Show on the taskbar", "", (s, on) => s.ShowSpotlight = on);
         _spMenuBarSwitch = MenuBarToggle("spotlight");
+        _spEverythingSwitch = Toggle("Link with Everything", "Link Spotlight with Everything",
+            "Use the existing Everything 1.4/1.5 database through the Everything SDK IPC. No extra index service is started.",
+            (s, on) => s.SpotlightEverything = on);
         return Side("Spotlight", _spSwitch, _spTaskbarSwitch, _spMenuBarSwitch,
-            Row("Keyboard shortcut", _spShortcut), _spWslSwitch, _spEnhancedSwitch, _spEnhancedHint, _spEnhancedUpdate);
+            Row("Keyboard shortcut", _spShortcut), _spWslSwitch, _spEverythingSwitch, _spEnhancedSwitch, _spEnhancedHint,
+            _spEnhancedUpdate);
     }
 
     private static bool WslInstalled() =>
@@ -298,7 +303,7 @@ public sealed partial class MainWindow
         var state = EnhancedSearch.Query();
         bool was = _loading;
         _loading = true;
-        _spEnhancedSwitch.IsOn = state != EnhancedSearch.State.Missing;
+        _spEnhancedSwitch.IsOn = state != EnhancedSearch.State.Missing && CurrentSettings.SpotlightIndexer;
         _loading = was;
         string? msg = state == EnhancedSearch.State.Stopped ? Loc.T("Installed, but the service is not running.") : null;
         bool outdated = EnhancedSearch.Outdated();
@@ -326,16 +331,30 @@ public sealed partial class MainWindow
     private async void OnEnhancedSearchToggled(object sender, RoutedEventArgs e)
     {
         if (_loading || _spEnhancedBusy || _spEnhancedSwitch == null || _spEnhancedState == null) return;
-        bool install = _spEnhancedSwitch.IsOn;
+        bool enable = _spEnhancedSwitch.IsOn;
+        // Already installed (for example from an older Atrium): enabling only records the preference,
+        // without another elevation prompt.
+        if (enable && EnhancedSearch.Query() != EnhancedSearch.State.Missing)
+        {
+            CurrentSettings.SpotlightIndexer = true;
+            Changed();
+            ShowEnhancedSearch();
+            return;
+        }
         _spEnhancedBusy = true;
         _spEnhancedSwitch.IsEnabled = false;
-        SetEnhancedHint(Loc.T(install ? "Installing the search service…" : "Removing the search service…"));
+        SetEnhancedHint(Loc.T(enable ? "Installing the search service…" : "Removing the search service…"));
         string? error;
-        try { error = await EnhancedSearch.SetAsync(install); }
+        try { error = await EnhancedSearch.SetAsync(enable); }
         catch (Exception ex) { error = ex.Message; }
         _spEnhancedBusy = false;
         if (_session.Closed) return;
         _spEnhancedSwitch.IsEnabled = true;
+        if (error == null)
+        {
+            CurrentSettings.SpotlightIndexer = enable;
+            Changed();
+        }
         ShowEnhancedSearch();
         if (error != null) SetEnhancedHint(error, error: true);
     }
@@ -553,6 +572,7 @@ public sealed partial class MainWindow
                 _spSwitch?.IsOn = s.Spotlight;
                 _spTaskbarSwitch?.IsOn = s.ShowSpotlight;
                 _spWslSwitch?.IsOn = s.SpotlightWsl;
+                _spEverythingSwitch?.IsOn = s.SpotlightEverything;
                 Check(_spShortcut, s.SpotlightShortcut is "ctrl+space" or "off" ? s.SpotlightShortcut : "alt+space");
                 ShowEnhancedSearch();
                 break;

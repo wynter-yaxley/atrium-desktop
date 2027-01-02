@@ -11,6 +11,11 @@
 
 namespace atrium::filesearch {
 
+// Process-wide nonzero request IDs. Every FileSearch and Everything Search instance draws from
+// the same sequence, so a queued notification from a retired backend can never share an ID with
+// a request on its replacement.
+uint32_t NextSearchRequestId();
+
 struct Result {
     std::wstring path;
     bool folder = false;
@@ -34,7 +39,11 @@ struct Options {
     std::wstring pipeName;              // empty => default \\.\pipe\AtriumIndexer
     std::wstring bundledIndexerExePath; // empty => AtriumIndexer.exe next to current executable
     bool requireSystemServer = true;    // false only for isolated non-SYSTEM loopback tests
+    bool disableService = false;        // never touch AtriumIndexer; serve from in-process results allowed below
+    bool fallbackUserFolders = true;    // allow the in-process user-folder search; false disables its scan and results only
+    bool waitForCompleteFallback = false; // hold the first fallback answer until every initial root has been walked
     std::vector<std::wstring> fallbackRootsOverride; // empty => standard UserFolders discovery
+    HANDLE fallbackBuildGate = nullptr;             // optional manual event that holds the fallback scan (tests)
 };
 
 class FileSearch {
@@ -46,6 +55,7 @@ public:
     FileSearch& operator=(const FileSearch&) = delete;
 
     void Start();
+    void Cancel(); // signal workers and any active query to stop without joining (for background retirement)
     void Stop();
     // A mixed search may deliver local results first, then the merged list for the same request.
     // WSL is searched only with includeWsl, whatever the Windows source; "wsl:" then searches WSL alone.

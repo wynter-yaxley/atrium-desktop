@@ -1,5 +1,6 @@
 // Unit and lifecycle tests for atrium::filesearch::FileSearch client API and fallback indexing.
 #include "shell/file_search.h"
+#include "shell/async_cleanup.h"
 
 #include "frecency_store.h"
 #include "index_protocol.h"
@@ -8,9 +9,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -86,6 +89,53 @@ TEST(FileSearchClientTest, StartQuerySupersedeTakeAndStopCleanly)
 
     // Stop must join all threads promptly even if fallback walking is still underway.
     search.Stop();
+}
+
+TEST(FileSearchClientTest, RetiringColdFallbackDoesNotBlockCaller)
+{
+    wchar_t tempBuf[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tempBuf);
+    const std::filesystem::path root =
+        std::filesystem::path(tempBuf) / (L"atrium-fb-retire-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    std::filesystem::create_directories(root);
+    HANDLE gate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ASSERT_NE(gate, nullptr);
+    const MessageWindow win;
+    ASSERT_NE(win.hwnd, nullptr);
+
+    Options opts;
+    opts.disableService = true;
+    opts.fallbackUserFolders = true;
+    opts.waitForCompleteFallback = true;
+    opts.fallbackRootsOverride = {root.wstring()};
+    opts.fallbackBuildGate = gate;
+    auto cleanup = std::make_unique<atrium::AsyncCleanup>();
+    auto search = std::make_unique<FileSearch>(win.hwnd, kSearchReadyMsg, opts);
+    search->Start();
+    const uint32_t qid = search->Query(L"coldmatch", 10);
+    const ULONGLONG readyDeadline = GetTickCount64() + 3000;
+    while (GetTickCount64() < readyDeadline) {
+        const Status st = search->GetStatus();
+        if (st.source == Source::UserFolders && st.indexing)
+            break;
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    }
+    ASSERT_EQ(search->GetStatus().source, Source::UserFolders);
+    ASSERT_TRUE(search->GetStatus().indexing);
+
+    const ULONGLONG retireStart = GetTickCount64();
+    search->Cancel();
+    std::shared_ptr<FileSearch> old(std::move(search));
+    cleanup->Enqueue([old = std::move(old)]() mutable { old.reset(); });
+    EXPECT_LT(GetTickCount64() - retireStart, 200u) << "retiring the old search must not wait on the caller";
+
+    const ULONGLONG drainStart = GetTickCount64();
+    cleanup.reset();
+    EXPECT_LT(GetTickCount64() - drainStart, 1500u) << "a cancelled cold fallback query must stop without waiting on the build gate";
+    EXPECT_FALSE(WaitForSearchMessage(win.hwnd, qid, 50));
+    CloseHandle(gate);
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
 }
 
 std::wstring LocateBuiltIndexerExe()
@@ -342,6 +392,200 @@ TEST(FileSearchClientTest, NoteOpenedBoostsServiceResultsOverIsolatedPipe)
     server.Stop();
     std::error_code ec;
     std::filesystem::remove_all(cacheDir, ec);
+}
+
+TEST(FileSearchClientTest, ServiceResultsDoNotDependOnUserFolderFallback)
+{
+    constexpr uint64_t kRoot = 5;
+    wchar_t tempBuf[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tempBuf);
+    const std::filesystem::path cacheDir =
+        std::filesystem::path(tempBuf) / (L"atrium-fs-service-only-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    std::filesystem::create_directories(cacheDir);
+
+    atrium::index::VolumeStore store(L"D:", kRoot, 1);
+    store.Upsert(10, kRoot, L"OnlyService", atrium::index::kFlagFolder);
+    store.Upsert(11, 10, L"serviceonly.txt", atrium::index::kFlagHasMetadata, 100, 133800000000000000ULL);
+    atrium::index::FrecencyManager frecency(cacheDir.wstring());
+    const std::wstring pipeName =
+        L"\\\\.\\pipe\\AtriumFileSearchServiceOnly." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+
+    atrium::index::PipeServerConfig cfg;
+    cfg.pipeName = pipeName;
+    cfg.useProductionSecurity = false;
+    cfg.workerCount = 1;
+    cfg.onStatus = [&store]() {
+        return atrium::index::StatusReplyMsg{atrium::index::IndexerState::Ready, 1, store.Size(), 0, atrium::index::kProtocolVersion,
+                                             atrium::index::kIndexerBuild};
+    };
+    cfg.onQuery = [&store, &frecency](const atrium::index::QueryRequestMsg& req, const atrium::index::QueryContext& ctx) {
+        atrium::index::QueryContext qctx = ctx;
+        qctx.frecency = frecency.SnapshotForSid(ctx.clientSid);
+        const atrium::index::SearchResult sr = atrium::index::ExecuteQuery(store, req.text, qctx);
+        atrium::index::QueryReplyMsg reply{req.requestId, sr.totalMatches, {}};
+        for (const atrium::index::SearchHit& h : sr.items)
+            reply.items.push_back(atrium::index::QueryReplyItem{h.folder ? atrium::index::kItemFlagFolder : 0u, h.size, h.lastWrite, h.path});
+        return reply;
+    };
+
+    atrium::index::PipeServer server(std::move(cfg));
+    ASSERT_TRUE(server.Start());
+
+    const MessageWindow win;
+    ASSERT_NE(win.hwnd, nullptr);
+    Options opts;
+    opts.pipeName = pipeName;
+    opts.requireSystemServer = false;
+    opts.disableService = false;
+    opts.fallbackUserFolders = false;
+    FileSearch search(win.hwnd, kSearchReadyMsg, std::move(opts));
+    search.Start();
+
+    const ULONGLONG deadline = GetTickCount64() + 5000;
+    while (GetTickCount64() < deadline && search.GetStatus().source != Source::Service)
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 25, QS_ALLINPUT);
+    ASSERT_EQ(search.GetStatus().source, Source::Service);
+
+    const uint32_t qid = search.Query(L"serviceonly", 10);
+    ASSERT_TRUE(WaitForSearchMessage(win.hwnd, qid, 5000));
+    std::vector<Result> hits;
+    uint64_t total = 0;
+    ASSERT_TRUE(search.Take(qid, hits, &total));
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0].path, L"D:\\OnlyService\\serviceonly.txt");
+    EXPECT_GE(total, 1u);
+
+    search.Stop();
+    server.Stop();
+    std::error_code ec;
+    std::filesystem::remove_all(cacheDir, ec);
+}
+
+TEST(FileSearchClientTest, ImmediateFallbackQueryWaitsForAllColdRoots)
+{
+    wchar_t tempBuf[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tempBuf);
+    const std::filesystem::path base =
+        std::filesystem::path(tempBuf) / (L"atrium-fb-cold-multi-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    const std::filesystem::path first = base / L"FirstEmpty";
+    const std::filesystem::path second = base / L"SecondWithHits";
+    std::filesystem::create_directories(first);
+    std::filesystem::create_directories(second);
+    for (int i = 0; i < 512; ++i) {
+        const std::filesystem::path file = second / (L"coldmatch_" + std::to_wstring(i) + L".txt");
+        std::ofstream(file) << "x";
+    }
+
+    const MessageWindow win;
+    ASSERT_NE(win.hwnd, nullptr);
+    Options opts;
+    opts.disableService = true;
+    opts.fallbackUserFolders = true;
+    opts.waitForCompleteFallback = true;
+    opts.fallbackRootsOverride = {first.wstring(), second.wstring()};
+    FileSearch search(win.hwnd, kSearchReadyMsg, std::move(opts));
+    search.Start();
+    // No wait for the builder: the first final response must include the second root, not stop at the empty first one.
+    const uint32_t qid = search.Query(L"coldmatch", 20);
+    ASSERT_TRUE(WaitForSearchMessage(win.hwnd, qid, 10000));
+    std::vector<Result> hits;
+    uint64_t total = 0;
+    ASSERT_TRUE(search.Take(qid, hits, &total));
+    EXPECT_FALSE(hits.empty());
+    EXPECT_GE(total, static_cast<uint64_t>(hits.size()));
+    for (const Result& hit : hits)
+        EXPECT_NE(hit.path.find(L"coldmatch_"), std::wstring::npos);
+
+    search.Stop();
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+}
+
+TEST(FileSearchClientTest, ServiceTakeoverRetriesInsteadOfPublishingCancelledFallback)
+{
+    constexpr uint64_t kRoot = 5;
+    wchar_t tempBuf[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tempBuf);
+    const std::filesystem::path base =
+        std::filesystem::path(tempBuf) / (L"atrium-fb-takeover-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    const std::filesystem::path emptyFallback = base / L"EmptyFallback";
+    const std::filesystem::path cacheDir = base / L"ServiceCache";
+    std::filesystem::create_directories(emptyFallback);
+    std::filesystem::create_directories(cacheDir);
+
+    atrium::index::VolumeStore store(L"D:", kRoot, 1);
+    store.Upsert(10, kRoot, L"ServiceTakeover", atrium::index::kFlagFolder);
+    store.Upsert(11, 10, L"takeover_service.txt", atrium::index::kFlagHasMetadata, 100, 133800000000000000ULL);
+    atrium::index::FrecencyManager frecency(cacheDir.wstring());
+    const std::wstring pipeName = L"\\\\.\\pipe\\AtriumFileSearchTakeover." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+
+    atrium::index::PipeServerConfig cfg;
+    cfg.pipeName = pipeName;
+    cfg.useProductionSecurity = false;
+    cfg.workerCount = 1;
+    cfg.onStatus = [&store]() {
+        return atrium::index::StatusReplyMsg{atrium::index::IndexerState::Ready, 1, store.Size(), 0, atrium::index::kProtocolVersion,
+                                             atrium::index::kIndexerBuild};
+    };
+    cfg.onQuery = [&store, &frecency](const atrium::index::QueryRequestMsg& req, const atrium::index::QueryContext& ctx) {
+        atrium::index::QueryContext qctx = ctx;
+        qctx.frecency = frecency.SnapshotForSid(ctx.clientSid);
+        const atrium::index::SearchResult sr = atrium::index::ExecuteQuery(store, req.text, qctx);
+        atrium::index::QueryReplyMsg reply{req.requestId, sr.totalMatches, {}};
+        for (const atrium::index::SearchHit& h : sr.items)
+            reply.items.push_back(atrium::index::QueryReplyItem{h.folder ? atrium::index::kItemFlagFolder : 0u, h.size, h.lastWrite, h.path});
+        return reply;
+    };
+    atrium::index::PipeServer server(std::move(cfg));
+    HANDLE gate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ASSERT_NE(gate, nullptr);
+
+    const MessageWindow win;
+    ASSERT_NE(win.hwnd, nullptr);
+    Options opts;
+    opts.pipeName = pipeName;
+    opts.requireSystemServer = false;
+    opts.disableService = false;
+    opts.fallbackUserFolders = true;
+    opts.waitForCompleteFallback = true;
+    opts.fallbackRootsOverride = {emptyFallback.wstring()};
+    opts.fallbackBuildGate = gate;
+    FileSearch search(win.hwnd, kSearchReadyMsg, std::move(opts));
+    search.Start();
+    const uint32_t qid = search.Query(L"takeover", 10);
+
+    // The service is absent at first: the query waits for the gated fallback build.
+    const ULONGLONG firstDeadline = GetTickCount64() + 3000;
+    while (GetTickCount64() < firstDeadline) {
+        const Status st = search.GetStatus();
+        if (st.source == Source::UserFolders && st.indexing)
+            break;
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    }
+    const Status fallback = search.GetStatus();
+    ASSERT_EQ(fallback.source, Source::UserFolders);
+    ASSERT_TRUE(fallback.indexing);
+
+    ASSERT_TRUE(server.Start());
+    const ULONGLONG takeoverDeadline = GetTickCount64() + 7000;
+    while (GetTickCount64() < takeoverDeadline && search.GetStatus().source != Source::Service)
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 25, QS_ALLINPUT);
+    ASSERT_EQ(search.GetStatus().source, Source::Service);
+    SetEvent(gate); // the monitor is stopping the fallback and waiting for its builder to leave
+
+    ASSERT_TRUE(WaitForSearchMessage(win.hwnd, qid, 5000));
+    std::vector<Result> hits;
+    uint64_t total = 0;
+    ASSERT_TRUE(search.Take(qid, hits, &total));
+    ASSERT_FALSE(hits.empty());
+    EXPECT_TRUE(std::ranges::any_of(hits, [](const Result& hit) { return hit.path == L"D:\\ServiceTakeover\\takeover_service.txt"; }));
+    EXPECT_GE(total, static_cast<uint64_t>(hits.size()));
+
+    search.Stop();
+    server.Stop();
+    CloseHandle(gate);
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
 }
 
 TEST(FileSearchClientTest, FallbackUserFoldersParityPinyinTypoFiltersDepthAndFrecency)

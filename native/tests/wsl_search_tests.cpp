@@ -1,4 +1,5 @@
 // Fixed GNU find output: these checks also run on hosts without WSL.
+#include "shell/file_search.h"
 #include "shell/wsl_snapshot.h"
 
 #include <gtest/gtest.h>
@@ -89,6 +90,59 @@ TEST(WslSearchTest, SkipsUnrepresentableSubtreesWithoutReparentingChildren)
     ASSERT_EQ(homes.size(), 1u);
     EXPECT_EQ(homes[0].Size(), 1u);
     EXPECT_EQ(homes[0].BuildPath(2), LR"(\\wsl.localhost\Debian\home\bob\safe.txt)");
+}
+
+TEST(WslSearchTest, DisabledServiceAndUserFoldersStillCompleteWslRequests)
+{
+    const HWND notify = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    ASSERT_NE(notify, nullptr);
+    constexpr UINT kFilesMessage = WM_APP + 0x126;
+    {
+        Options options;
+        options.disableService = true;
+        options.fallbackUserFolders = false;
+        FileSearch search(notify, kFilesMessage, options);
+        search.Start();
+        const uint32_t id = search.Query(L"wsl:notes.md", 5, false, true);
+        bool got = false;
+        const ULONGLONG deadline = GetTickCount64() + 8000;
+        while (!got && GetTickCount64() < deadline) {
+            MSG msg{};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == kFilesMessage && static_cast<uint32_t>(msg.wParam) == id)
+                    got = true;
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (!got)
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 25, QS_ALLINPUT);
+        }
+        EXPECT_TRUE(got) << "the monitor must refresh WSL snapshots even when no Windows file backend is used";
+        std::vector<Result> results;
+        std::uint64_t total = 99;
+        if (got) {
+            EXPECT_TRUE(search.Take(id, results, &total));
+            EXPECT_GE(total, static_cast<std::uint64_t>(results.size()));
+        }
+        EXPECT_EQ(search.GetStatus().source, Source::None);
+    }
+    DestroyWindow(notify);
+}
+
+TEST(WslSearchTest, MergesWslMatchesIntoEverythingResultsWithoutDuplicates)
+{
+    const std::wstring wslReport = LR"(\\wsl.localhost\Ubuntu\home\bob\report.txt)";
+    std::vector<Result> local{{LR"(C:\Notes\report.txt)"}, {wslReport}, {LR"(C:\Notes\other.txt)"}};
+    std::vector<Result> linuxItems{{wslReport}, {LR"(\\wsl.localhost\Ubuntu\home\bob\report-final.txt)"}};
+    wsl::MergeResults(local, std::move(linuxItems), L"report", 10, false);
+    ASSERT_EQ(local.size(), 4u);
+    EXPECT_EQ(std::ranges::count_if(local, [&](const Result& r) { return r.path == wslReport; }), 1);
+    EXPECT_TRUE(std::ranges::any_of(local, [](const Result& r) { return r.path.ends_with(L"report-final.txt"); }));
+
+    std::vector<Result> limited{{LR"(C:\Notes\report.txt)"}};
+    wsl::MergeResults(limited, std::vector<Result>{{wslReport}}, L"report", 1, false);
+    ASSERT_EQ(limited.size(), 1u);
+    EXPECT_EQ(limited[0].path, LR"(C:\Notes\report.txt)");
 }
 
 } // namespace

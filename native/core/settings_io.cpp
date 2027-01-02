@@ -139,6 +139,10 @@ void InspectSettingsFile(const std::wstring& path, SettingsFileState& state, dou
     // key existed keeps it shown, as it was.
     if (!o.HasKey(L"hideTaskbar"))
         parsed.hideTaskbar = false;
+    // Enhanced search used to be controlled only by the installed AtriumIndexer service. Keep that
+    // behavior for existing files until the user explicitly turns the new Spotlight switch off.
+    if (!o.HasKey(L"spotlightIndexer"))
+        parsed.spotlightIndexer = true;
     state = fileVersion > Settings::kVersion ? SettingsFileState::FutureVersion : SettingsFileState::Valid;
 }
 

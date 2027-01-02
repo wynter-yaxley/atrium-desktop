@@ -322,6 +322,15 @@ void ReadExtrasSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"showSpotlight", s.showSpotlight);
     flag(L"spotlightWsl", s.spotlightWsl);
     str(L"spotlightShortcut", s.spotlightShortcut);
+    flag(L"spotlightEverything", s.spotlightEverything);
+    flag(L"spotlightIndexer", s.spotlightIndexer);
+    str(L"spotlightEverythingPath", s.spotlightEverythingPath);
+    str(L"spotlightEverythingFallback", s.spotlightEverythingFallback);
+    if (o.HasKey(L"spotlightEverythingTimeoutMs") && o.GetNamedValue(L"spotlightEverythingTimeoutMs").ValueType() == json::JsonValueType::Number) {
+        const double raw = o.GetNamedNumber(L"spotlightEverythingTimeoutMs");
+        if (raw == raw)
+            s.spotlightEverythingTimeoutMs = std::clamp(raw, 500.0, 30000.0);
+    }
     flag(L"sidebar", s.sidebar);
     flag(L"sidebarOnLeft", s.sidebarOnLeft);
     flag(L"sidebarClipboard", s.sidebarClipboard);
@@ -512,6 +521,11 @@ void WriteExtrasJson(const json::JsonObject& o, const Settings& s)
     flag(L"showSpotlight", s.showSpotlight);
     flag(L"spotlightWsl", s.spotlightWsl);
     str(L"spotlightShortcut", s.spotlightShortcut);
+    flag(L"spotlightEverything", s.spotlightEverything);
+    flag(L"spotlightIndexer", s.spotlightIndexer);
+    str(L"spotlightEverythingPath", s.spotlightEverythingPath);
+    str(L"spotlightEverythingFallback", s.spotlightEverythingFallback);
+    o.SetNamedValue(L"spotlightEverythingTimeoutMs", json::JsonValue::CreateNumberValue(s.spotlightEverythingTimeoutMs));
     flag(L"sidebar", s.sidebar);
     flag(L"sidebarOnLeft", s.sidebarOnLeft);
     flag(L"sidebarClipboard", s.sidebarClipboard);
@@ -752,6 +766,9 @@ void NormalizeLaunchers(Settings& s)
         s.launchpadShortcut = L"alt+backquote";
     if (s.spotlightShortcut != L"ctrl+space" && s.spotlightShortcut != L"off")
         s.spotlightShortcut = L"alt+space";
+    if (s.spotlightEverythingFallback != L"none")
+        s.spotlightEverythingFallback = L"userfolders";
+    s.spotlightEverythingTimeoutMs = std::clamp(s.spotlightEverythingTimeoutMs, 500.0, 30000.0);
     if (s.sidebarShortcut != L"alt+v" && s.sidebarShortcut != L"off")
         s.sidebarShortcut = L"ctrl+alt+v";
     if (s.sidebarClipboardSource != L"atrium")

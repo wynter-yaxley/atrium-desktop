@@ -8,12 +8,14 @@
 #include "shell/keyboard_hook.h"
 #include "shell/shell_launch.h"
 #include "shell/shell_taskbar.h"
+#include "shell/wsl_snapshot.h"
 
 #include <shlobj.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 
 namespace atrium {
@@ -97,8 +99,83 @@ Spotlight::Spotlight(HINSTANCE instance, AppCatalog& catalog)
     iconThread_ = std::thread([this, ui = surface_.Hwnd()] { IconWorker(ui); });
 }
 
+void Spotlight::SetSearchOptions(const SearchOptions& options)
+{
+    if (searchOptions_ == options)
+        return;
+    searchOptions_ = options;
+    if (Visible())
+        Close();
+    RetireSearches();
+    ClearFileQueries();
+}
+
+void Spotlight::RetireFileSearch(std::unique_ptr<filesearch::FileSearch>& search)
+{
+    if (!search)
+        return;
+    search->Cancel(); // wake its workers now; joining happens on the cleanup thread
+    std::shared_ptr<filesearch::FileSearch> old(std::move(search));
+    retired_.Enqueue([old = std::move(old)]() mutable { old.reset(); });
+}
+
+void Spotlight::RetireEverythingSearch(std::unique_ptr<everything::Search>& search)
+{
+    if (!search)
+        return;
+    search->Stop();
+    std::shared_ptr<everything::Search> old(std::move(search));
+    retired_.Enqueue([old = std::move(old)]() mutable { old.reset(); });
+}
+
+void Spotlight::RetireSearches()
+{
+    RetireFileSearch(fileSearch_);
+    RetireEverythingSearch(everythingSearch_);
+    RetireFileSearch(wslSearch_);
+}
+
+void Spotlight::ClearFileQueries()
+{
+    fileQuery_ = 0;
+    fileQueryEverything_ = false;
+    wslQuery_ = 0;
+    wslStandalone_ = false;
+    mixedWsl_ = false;
+    waitingWsl_ = false;
+    haveEverything_ = false;
+    everythingPending_.clear();
+    everythingPendingTotal_ = 0;
+    wslPending_.clear();
+    wslPendingTotal_ = 0;
+}
+
+void Spotlight::EnsureFileSearch()
+{
+    if (fileSearch_)
+        return;
+    filesearch::Options options;
+    options.disableService = !searchOptions_.indexer;
+    options.fallbackUserFolders = !searchOptions_.everything || searchOptions_.fallbackUserFolders;
+    options.waitForCompleteFallback = searchOptions_.everything;
+    fileSearch_ = std::make_unique<filesearch::FileSearch>(surface_.Hwnd(), kFilesMsg, options);
+    fileSearch_->Start();
+}
+
+void Spotlight::EnsureWslSearch()
+{
+    if (wslSearch_)
+        return;
+    filesearch::Options options;
+    options.disableService = true;
+    options.fallbackUserFolders = false;
+    wslSearch_ = std::make_unique<filesearch::FileSearch>(surface_.Hwnd(), kWslFilesMsg, options);
+    wslSearch_->Start();
+}
+
 Spotlight::~Spotlight()
 {
+    RetireSearches();
     if (mouseWatcherToken_ > 0)
         KeyboardHook::Instance().RemoveMouseDownWatcher(std::exchange(mouseWatcherToken_, 0));
     {
@@ -141,7 +218,7 @@ void Spotlight::Open(RECT work, HWND previous)
     scrollHover_ = scrollDragging_ = false;
     scrollBarVis_ = {};
     states_.Clear();
-    fileQuery_ = 0;
+    ClearFileQueries();
     const float s = PopupScale(work);
     const float workWDip = float(work.right - work.left) / s;
     const float workHDip = float(work.bottom - work.top) / s;
@@ -174,9 +251,13 @@ void Spotlight::Open(RECT work, HWND previous)
         mouseWatcherToken_ = KeyboardHook::Instance().AddMouseDownWatcher(surface_.Hwnd(), kOutsideClickMsg);
     lastPaint_ = ClockMs();
     catalog_.Refresh();
-    if (!fileSearch_) {
-        fileSearch_ = std::make_unique<filesearch::FileSearch>(surface_.Hwnd(), kFilesMsg);
-        fileSearch_->Start();
+    if (!searchOptions_.everything)
+        EnsureFileSearch();
+    if (searchOptions_.everything && !everythingSearch_) {
+        everything::Options options;
+        options.executablePath = searchOptions_.everythingPath;
+        options.timeoutMs = searchOptions_.everythingTimeoutMs;
+        everythingSearch_ = std::make_unique<everything::Search>(surface_.Hwnd(), kFilesMsg, options);
     }
 }
 
@@ -196,7 +277,7 @@ void Spotlight::Close()
     KillTimer(surface_.Hwnd(), kQueryTimer);
     KillTimer(surface_.Hwnd(), kScrollFadeTimer);
     field_.SetFocused(false);
-    fileQuery_ = 0; // a late answer is dropped
+    ClearFileQueries(); // late answers are dropped
     // Drop work for the closed list. Explicit "show in folder" requests still run.
     {
         std::lock_guard lock(iconMu_);
@@ -231,9 +312,13 @@ void Spotlight::SetIncludeWsl(bool on)
 {
     if (std::exchange(includeWsl_, on) == on)
         return;
-    if (!on && fileSearch_)
-        fileSearch_->ForgetWsl();
-    fileQuery_ = 0; // an answer still on its way may hold WSL's names
+    if (!on) {
+        if (fileSearch_)
+            fileSearch_->ForgetWsl();
+        if (wslSearch_)
+            wslSearch_->ForgetWsl();
+    }
+    ClearFileQueries(); // an answer still on its way may hold WSL's names
     if (Visible() && !closing_)
         QueryChanged(results_.GetScope(), on ? results_.GetSource() : Source::All);
 }
@@ -269,7 +354,7 @@ spotlight::Context Spotlight::SearchContext(std::wstring_view query, Scope scope
             return {spotlight::FileHint::EnableWsl};
         return {};
     }
-    if (fileSearch_ && fileSearch_->GetStatus().source == filesearch::Source::UserFolders)
+    if (!searchOptions_.everything && fileSearch_ && fileSearch_->GetStatus().source == filesearch::Source::UserFolders)
         return {spotlight::FileHint::EnableEnhanced};
     return {};
 }
@@ -301,40 +386,173 @@ void Spotlight::QueryChanged(Scope scope, Source source)
 {
     scroll_ = scrollTarget_ = 0;
     hover_ = headerActionHover_ = -1;
-    fileQuery_ = 0;
+    ClearFileQueries();
     const std::wstring& query = field_.Text();
     const auto index = catalog_.StartIndex();
     results_.SetQuery(query, scope, *index, SearchContext(query, scope, source), source);
     ResultsChanged();
     field_.SetPlaceholder(Tr(scope == Scope::All ? L"Spotlight Search" : kScopeHints[size_t(scope) - 1]), false);
     KillTimer(surface_.Hwnd(), kQueryTimer);
-    if (fileSearch_ && results_.WantsFiles())
+    if ((fileSearch_ || everythingSearch_) && results_.WantsFiles())
         SetTimer(surface_.Hwnd(), kQueryTimer, kQueryDelayMs, nullptr);
     surface_.Invalidate();
     field_.PlaceIme();
 }
 
+void Spotlight::PublishFiles(std::vector<filesearch::Result> found, uint64_t totalMatches)
+{
+    // In the index's order: the names as typed first, the places people keep things before the rest.
+    results_.SetFiles(std::move(found), totalMatches, FriendlyFolder, SearchContext(results_.Query(), results_.GetScope(), results_.GetSource()));
+    ResultsChanged(true);
+    surface_.Invalidate();
+}
+
+void Spotlight::TryPublishMixedFiles()
+{
+    if (!mixedWsl_ || waitingWsl_ || !haveEverything_)
+        return;
+    const auto saturatingAdd = [](uint64_t a, uint64_t b) {
+        return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
+    };
+    const uint64_t totalMatches = saturatingAdd(everythingPendingTotal_, wslPendingTotal_);
+    std::vector<filesearch::Result> found = std::move(everythingPending_);
+    // Everything only indexes Windows; its results lead, the Linux matches join with the existing WSL rank.
+    filesearch::wsl::MergeResults(found, std::move(wslPending_), results_.Query(), kFilesMax, false);
+    mixedWsl_ = false;
+    haveEverything_ = false;
+    everythingPending_.clear();
+    everythingPendingTotal_ = 0;
+    wslPending_.clear();
+    wslPendingTotal_ = 0;
+    PublishFiles(std::move(found), totalMatches);
+}
+
 void Spotlight::AskFiles()
 {
+    if (!Visible() || !results_.WantsFiles())
+        return;
     const bool onlyWsl = results_.OnlyWsl();
-    if (!fileSearch_ || !Visible() || !results_.WantsFiles() || (!includeWsl_ && onlyWsl))
+    if (!includeWsl_ && onlyWsl)
         return;
     const std::wstring& raw = results_.Query();
+    const Source source = results_.EffectiveSource();
+    const bool wsl = source == Source::Wsl || filesearch::IsWslQuery(raw);
+    if (wsl) {
+        EnsureWslSearch();
+        const std::wstring text = filesearch::IsWslQuery(raw) ? raw : L"wsl:" + raw;
+        wslQuery_ = wslSearch_->Query(text, kFilesMax, false, true);
+        wslStandalone_ = true;
+        mixedWsl_ = false;
+        waitingWsl_ = false;
+        return;
+    }
+    if (everythingSearch_) {
+        wslStandalone_ = false;
+        mixedWsl_ = includeWsl_ && wslInstalled_ && source != Source::Windows;
+        waitingWsl_ = mixedWsl_;
+        haveEverything_ = false;
+        everythingPending_.clear();
+        everythingPendingTotal_ = 0;
+        wslPending_.clear();
+        wslPendingTotal_ = 0;
+        wslQuery_ = 0;
+        if (mixedWsl_) {
+            EnsureWslSearch();
+            wslQuery_ = wslSearch_->Query(L"wsl:" + raw, kFilesMax, false, true);
+        }
+        fileQuery_ = everythingSearch_->Query(raw, kFilesMax);
+        fileQueryEverything_ = true;
+        return;
+    }
+    // Everything is absent: use the Windows backend it was allowed to fall back to.
+    wslStandalone_ = false;
+    mixedWsl_ = false;
+    waitingWsl_ = false;
+    wslQuery_ = 0;
+    wslPending_.clear();
+    wslPendingTotal_ = 0;
+    const bool canSearchWindows = !searchOptions_.everything || searchOptions_.indexer || searchOptions_.fallbackUserFolders;
+    if (canSearchWindows)
+        EnsureFileSearch();
+    const bool mixedCandidate = includeWsl_ && wslInstalled_ && source != Source::Windows;
+    if (!fileSearch_ && mixedCandidate) {
+        EnsureWslSearch();
+        wslQuery_ = wslSearch_->Query(L"wsl:" + raw, kFilesMax, false, true);
+        wslStandalone_ = true;
+        return;
+    }
+    if (!fileSearch_) {
+        PublishFiles({}, 0);
+        return;
+    }
     std::wstring text = (onlyWsl && !filesearch::IsWslQuery(raw)) ? (L"wsl:" + raw) : raw;
-    const bool askWsl = results_.EffectiveSource() == Source::Windows ? false : includeWsl_;
+    const bool askWsl = source == Source::Windows ? false : includeWsl_;
     fileQuery_ = fileSearch_->Query(std::move(text), kFilesMax, false, askWsl);
+    fileQueryEverything_ = false;
 }
 
 void Spotlight::OnFiles(uint32_t id)
 {
     std::vector<filesearch::Result> found;
     uint64_t totalMatches = 0;
-    if (!fileSearch_ || id != fileQuery_ || !fileSearch_->Take(id, found, &totalMatches))
+    if (id != fileQuery_)
         return;
-    // In the index's order: the names as typed first, the places people keep things before the rest.
-    results_.SetFiles(std::move(found), totalMatches, FriendlyFolder, SearchContext(results_.Query(), results_.GetScope(), results_.GetSource()));
-    ResultsChanged(true);
-    surface_.Invalidate();
+    if (fileQueryEverything_) {
+        bool ok = false;
+        if (!everythingSearch_ || !everythingSearch_->Take(id, found, &totalMatches, &ok))
+            return;
+        if (!ok && (searchOptions_.indexer || searchOptions_.fallbackUserFolders)) {
+            // Everything answered poorly or timed out: an enabled AtriumIndexer or the
+            // user-folder fallback gets this request. A working Everything is never shadowed.
+            wslQuery_ = 0;
+            mixedWsl_ = false;
+            waitingWsl_ = false;
+            wslPending_.clear();
+            wslPendingTotal_ = 0;
+            EnsureFileSearch();
+            if (!fileSearch_)
+                return;
+            const Source source = results_.EffectiveSource();
+            const bool askWsl = source == Source::Windows ? false : includeWsl_;
+            fileQuery_ = fileSearch_->Query(results_.Query(), kFilesMax, false, askWsl);
+            fileQueryEverything_ = false;
+            return;
+        }
+        if (mixedWsl_) {
+            everythingPending_ = std::move(found);
+            everythingPendingTotal_ = totalMatches;
+            haveEverything_ = true;
+            TryPublishMixedFiles();
+            return;
+        }
+        if (!ok) {
+            PublishFiles({}, 0);
+            return;
+        }
+    } else if (!fileSearch_ || !fileSearch_->Take(id, found, &totalMatches)) {
+        return;
+    }
+    PublishFiles(std::move(found), totalMatches);
+}
+
+void Spotlight::OnWslFiles(uint32_t id)
+{
+    if (!wslSearch_ || id != wslQuery_)
+        return;
+    std::vector<filesearch::Result> found;
+    uint64_t totalMatches = 0;
+    if (!wslSearch_->Take(id, found, &totalMatches))
+        return;
+    wslQuery_ = 0;
+    if (wslStandalone_) {
+        wslStandalone_ = false;
+        PublishFiles(std::move(found), totalMatches);
+        return;
+    }
+    waitingWsl_ = false;
+    wslPending_ = std::move(found);
+    wslPendingTotal_ = totalMatches;
+    TryPublishMixedFiles();
 }
 
 void Spotlight::ToggleSection(uint8_t section)

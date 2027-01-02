@@ -79,6 +79,11 @@ internal sealed partial class BarSettings
     public bool SpotlightWsl { get; set; } = true;
     public bool SpotlightOnTaskbar => Spotlight && ShowSpotlight;
     public string SpotlightShortcut { get; set; } = "alt+space"; // alt+space | ctrl+space | off
+    public bool SpotlightEverything { get; set; } // reuse an existing Everything install through SDK IPC
+    public bool SpotlightIndexer { get; set; }    // allow AtriumIndexer's NTFS service
+    public string SpotlightEverythingPath { get; set; } = ""; // retained for compatibility; SDK IPC needs no path
+    public double SpotlightEverythingTimeoutMs { get; set; } = 5000;
+    public string SpotlightEverythingFallback { get; set; } = "userfolders"; // userfolders | none
     public bool Sidebar { get; set; }
     public bool SidebarOnLeft { get; set; }
     public bool SidebarClipboard { get; set; } = true;
@@ -325,6 +330,9 @@ internal sealed partial class BarSettings
         LaunchpadMaterial == o.LaunchpadMaterial && LaunchpadLayout == o.LaunchpadLayout &&
         LaunchpadShortcut == o.LaunchpadShortcut && LaunchpadHideLabels == o.LaunchpadHideLabels &&
         Spotlight == o.Spotlight && ShowSpotlight == o.ShowSpotlight && SpotlightWsl == o.SpotlightWsl && SpotlightShortcut == o.SpotlightShortcut &&
+        SpotlightEverything == o.SpotlightEverything && SpotlightIndexer == o.SpotlightIndexer &&
+        SpotlightEverythingPath == o.SpotlightEverythingPath && SpotlightEverythingTimeoutMs == o.SpotlightEverythingTimeoutMs &&
+        SpotlightEverythingFallback == o.SpotlightEverythingFallback &&
         Sidebar == o.Sidebar && SidebarOnLeft == o.SidebarOnLeft && SidebarClipboard == o.SidebarClipboard &&
         SidebarRecent == o.SidebarRecent && SidebarShelf == o.SidebarShelf && SidebarShortcut == o.SidebarShortcut &&
         SidebarClipboardSource == o.SidebarClipboardSource && SidebarClipboardLimit == o.SidebarClipboardLimit &&
@@ -449,7 +457,13 @@ internal static class SettingsPersistence
             string text = File.ReadAllText(path, Encoding.UTF8);
             if (text.Length == 0) return new BarSettings();
             if (JsonNode.Parse(text) is JsonObject obj)
-                return BarSettings.FromJson(obj, new());
+            {
+                var settings = BarSettings.FromJson(obj, new());
+                // Existing files predate the separate AtriumIndexer switch. Keep their enhanced search
+                // allowed until the user explicitly turns it off and saves the new field.
+                if (!obj.ContainsKey("spotlightIndexer")) settings.SpotlightIndexer = true;
+                return settings;
+            }
         }
         catch (JsonException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new BarSettings(); }

@@ -64,6 +64,7 @@ add_executable(atrium_unit_tests
     shellkit_tests.cpp
     sidebar_model.cpp
     file_search_tests.cpp
+    everything_search.cpp
     wsl_search_tests.cpp
     spotlight_layout.cpp
     spotlight_results.cpp

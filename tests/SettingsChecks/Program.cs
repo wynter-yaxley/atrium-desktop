@@ -519,6 +519,58 @@ Require(new PinnedApp("Explorer", "", "", "Microsoft.Windows.Explorer").AllowsMu
     };
     Require(BarSettings.FromJson(extrasCustom.ToJson(), new()).SameAs(extrasCustom),
         "Extras settings must survive a round trip.");
+    var spotlightBackendDefaults = new BarSettings();
+    Require(!spotlightBackendDefaults.SpotlightEverything && !spotlightBackendDefaults.SpotlightIndexer &&
+            spotlightBackendDefaults.SpotlightEverythingPath == "" && spotlightBackendDefaults.SpotlightEverythingTimeoutMs == 5000 &&
+            spotlightBackendDefaults.SpotlightEverythingFallback == "userfolders",
+        "Everything linking and the AtriumIndexer service must be independent, opt-in choices.");
+    var spotlightBackend = new BarSettings
+    {
+        SpotlightEverything = true,
+        SpotlightIndexer = true,
+        SpotlightEverythingPath = @"D:\Tools\Everything\Everything.exe",
+        SpotlightEverythingTimeoutMs = 7250,
+        SpotlightEverythingFallback = "none",
+    };
+    var spotlightBackendJson = spotlightBackend.ToJson();
+    foreach (string key in new[]
+             {
+                 "spotlightEverything", "spotlightIndexer", "spotlightEverythingPath", "spotlightEverythingTimeoutMs",
+                 "spotlightEverythingFallback",
+             })
+    {
+        Require(spotlightBackendJson[key] != null, $"Spotlight backend setting {key} must be emitted.");
+    }
+    var spotlightBackendRoundTrip = BarSettings.FromJson(JsonNode.Parse(spotlightBackendJson.ToJsonString())!.AsObject(), new());
+    Require(spotlightBackendRoundTrip.SameAs(spotlightBackend) && !spotlightBackend.SameAs(new BarSettings()) &&
+            spotlightBackend.Clone().SameAs(spotlightBackend) && spotlightBackendRoundTrip.SpotlightEverythingFallback == "none",
+        "Spotlight backend choices, timeout and fallback must round-trip, clone and count as edits.");
+    var spotlightBackendPartial = BarSettings.FromJson(new JsonObject { ["blur"] = 0.2 }, spotlightBackend);
+    Require(spotlightBackendPartial.SpotlightEverything && spotlightBackendPartial.SpotlightIndexer &&
+            spotlightBackendPartial.SpotlightEverythingTimeoutMs == 7250 && spotlightBackendPartial.SpotlightEverythingFallback == "none",
+        "A partial update must retain the Spotlight backend choices.");
+    Require(BarSettings.FromJson(new JsonObject { ["spotlightEverythingTimeoutMs"] = 50.0 }, new()).SpotlightEverythingTimeoutMs == 500 &&
+            BarSettings.FromJson(new JsonObject { ["spotlightEverythingFallback"] = "bad" }, new()).SpotlightEverythingFallback == "userfolders",
+        "The Everything timeout and fallback must be clamped to their documented ranges.");
+    string legacySpotlightPath = Path.Combine(Path.GetTempPath(), "atrium-legacy-spotlight-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        File.WriteAllText(legacySpotlightPath, """{"version":7,"spotlight":true,"spotlightWsl":true}""");
+        var legacySpotlightBackend = SettingsPersistence.ReadSettings(legacySpotlightPath);
+        Require(legacySpotlightBackend.SpotlightIndexer && !legacySpotlightBackend.SpotlightEverything,
+            "Legacy settings without spotlightIndexer must keep enhanced search allowed and Everything off.");
+        legacySpotlightBackend.SpotlightIndexer = false;
+        File.WriteAllText(legacySpotlightPath, legacySpotlightBackend.ToJson().ToJsonString());
+        Require(!SettingsPersistence.ReadSettings(legacySpotlightPath).SpotlightIndexer,
+            "Saving spotlightIndexer=false must disable enhanced search after an upgrade read.");
+    }
+    finally
+    {
+        if (File.Exists(legacySpotlightPath)) File.Delete(legacySpotlightPath);
+    }
+    string missingSpotlightPath = Path.Combine(Path.GetTempPath(), "atrium-missing-spotlight-" + Guid.NewGuid().ToString("N") + ".json");
+    Require(!SettingsPersistence.ReadSettings(missingSpotlightPath).SpotlightIndexer,
+        "A new installation still defaults the indexer service switch off.");
     var packSettings = BarSettings.FromJson(JsonNode.Parse("""{"iconPack":" MyPack "}""")!.AsObject(), new());
     Require(packSettings.IconPack == "MyPack" && BarSettings.FromJson(packSettings.ToJson(), new()).SameAs(packSettings) &&
             !extrasDefault.SameAs(packSettings) &&

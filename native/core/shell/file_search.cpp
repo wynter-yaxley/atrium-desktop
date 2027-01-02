@@ -248,8 +248,13 @@ struct FileSearch::Impl {
     ScopedWinHandle fallbackStopEvent;
     std::vector<std::unique_ptr<FallbackRoot>> fallbackRoots;
     std::thread fallbackBuilderThread;
+    std::mutex fallbackLifecycleMutex;
     std::atomic<bool> fallbackActive{false};
     std::atomic<bool> fallbackIndexing{false};
+    std::atomic<bool> fallbackComplete{false};
+    std::atomic<bool> fallbackCancelled{false};
+    uint64_t fallbackGeneration = 0;      // guarded by fallbackListMutex; changed on start and stop
+    uint64_t fallbackBuildGeneration = 0; // guarded by fallbackListMutex; the generation this build belongs to
     std::wstring userProfileDir;
 
     // Status snapshot (guarded by statusMutex).
@@ -260,7 +265,6 @@ struct FileSearch::Impl {
     std::mutex queryMutex;
     std::condition_variable queryCv;
     bool queryStop = false;
-    std::atomic<uint32_t> nextRequestId{0};
     std::atomic<uint32_t> latestRequestId{0};
     std::optional<PendingQuery> pendingQuery;
     std::optional<PendingQuery> waitingForWsl;
@@ -451,13 +455,13 @@ struct FileSearch::Impl {
         }
     }
 
-    void QueryFallback(const PendingQuery& req, std::vector<Result>& out, uint64_t& totalMatchesOut) const
+    bool QueryFallback(const PendingQuery& req, std::vector<Result>& out, uint64_t& totalMatchesOut, uint64_t expectedGeneration = 0) const
     {
         out.clear();
         totalMatchesOut = 0;
         const atrium::index::ParsedQuery parsed = atrium::index::ParseQuery(req.text);
         if (parsed.empty)
-            return;
+            return true;
 
         atrium::index::QueryContext ctx;
         ctx.userProfileDir = userProfileDir;
@@ -470,6 +474,9 @@ struct FileSearch::Impl {
         }
 
         std::shared_lock listLock(fallbackListMutex);
+        if (expectedGeneration != 0 && (!fallbackComplete.load(std::memory_order_acquire) || fallbackCancelled.load(std::memory_order_acquire) ||
+                                        fallbackGeneration != expectedGeneration))
+            return false;
         std::vector<std::shared_lock<std::shared_mutex>> locks;
         std::vector<const atrium::index::VolumeStore*> stores;
         locks.reserve(fallbackRoots.size());
@@ -481,7 +488,7 @@ struct FileSearch::Impl {
             stores.push_back(&root->index.Store());
         }
         if (stores.empty())
-            return;
+            return true;
 
         atrium::index::SearchResult sr = atrium::index::ExecuteQuery(stores, parsed, ctx);
         totalMatchesOut = std::max<uint64_t>(sr.totalMatches, sr.items.size());
@@ -494,6 +501,7 @@ struct FileSearch::Impl {
             r.modified = UnpackFileTime(hit.lastWrite);
             out.push_back(std::move(r));
         }
+        return true;
     }
 
     uint64_t CountFallbackFiles() const
@@ -505,6 +513,37 @@ struct FileSearch::Impl {
                 total += root->fileCount.load(std::memory_order_relaxed);
         }
         return total;
+    }
+
+    void NotifyQueryWaiters()
+    {
+        {
+            std::lock_guard lock(queryMutex);
+        }
+        queryCv.notify_all();
+    }
+
+    enum class FallbackWait { Ready, Superseded, Stopped, Cancelled, StartFailed };
+
+    FallbackWait WaitForFallbackRoot(const PendingQuery& req, uint64_t& generation)
+    {
+        StartFallback();
+        std::unique_lock lock(queryMutex);
+        queryCv.wait(lock, [this, &req] {
+            return queryStop || latestRequestId.load(std::memory_order_acquire) != req.id || !fallbackIndexing.load(std::memory_order_acquire);
+        });
+        if (queryStop)
+            return FallbackWait::Stopped;
+        if (latestRequestId.load(std::memory_order_acquire) != req.id)
+            return FallbackWait::Superseded;
+        if (!fallbackComplete.load(std::memory_order_acquire))
+            return fallbackCancelled.load(std::memory_order_acquire) ? FallbackWait::Cancelled : FallbackWait::StartFailed;
+        std::shared_lock listLock(fallbackListMutex);
+        if (!fallbackComplete.load(std::memory_order_acquire) || fallbackCancelled.load(std::memory_order_acquire) || fallbackGeneration == 0 ||
+            fallbackGeneration != fallbackBuildGeneration)
+            return fallbackCancelled.load(std::memory_order_acquire) ? FallbackWait::Cancelled : FallbackWait::StartFailed;
+        generation = fallbackGeneration;
+        return FallbackWait::Ready;
     }
 
     void UpdateFallbackStatus()
@@ -522,14 +561,24 @@ struct FileSearch::Impl {
 
     void StartFallback()
     {
+        std::lock_guard lifecycleLock(fallbackLifecycleMutex);
         if (fallbackActive.exchange(true, std::memory_order_acq_rel))
             return;
+        fallbackCancelled.store(false, std::memory_order_release);
+        fallbackComplete.store(false, std::memory_order_release);
         fallbackStopEvent.Reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (!fallbackStopEvent.Valid()) {
             fallbackActive.store(false, std::memory_order_release);
+            fallbackComplete.store(false, std::memory_order_release);
+            NotifyQueryWaiters();
             return;
         }
 
+        {
+            std::unique_lock listLock(fallbackListMutex);
+            ++fallbackGeneration;
+            fallbackBuildGeneration = fallbackGeneration;
+        }
         fallbackIndexing.store(true, std::memory_order_release);
         UpdateFallbackStatus();
         fallbackBuilderThread = std::thread([this] { BuildAndWatchFallback(); });
@@ -537,8 +586,11 @@ struct FileSearch::Impl {
 
     void StopFallback()
     {
+        std::lock_guard lifecycleLock(fallbackLifecycleMutex);
         if (!fallbackActive.exchange(false, std::memory_order_acq_rel))
             return;
+        fallbackCancelled.store(true, std::memory_order_release);
+        fallbackComplete.store(false, std::memory_order_release);
         if (fallbackStopEvent.Valid())
             SetEvent(fallbackStopEvent.handle);
         if (fallbackBuilderThread.joinable())
@@ -548,12 +600,15 @@ struct FileSearch::Impl {
         {
             std::unique_lock listLock(fallbackListMutex);
             toJoin.swap(fallbackRoots);
+            ++fallbackGeneration;
         }
         for (auto& root : toJoin) {
             if (root && root->watcher.joinable())
                 root->watcher.join();
         }
+        fallbackComplete.store(false, std::memory_order_release);
         fallbackIndexing.store(false, std::memory_order_release);
+        NotifyQueryWaiters();
         fallbackStopEvent.Reset();
     }
 
@@ -562,6 +617,17 @@ struct FileSearch::Impl {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         const std::vector<std::wstring> roots = options.fallbackRootsOverride.empty() ? DiscoverFallbackRoots() : options.fallbackRootsOverride;
         HANDLE stopEv = fallbackStopEvent.handle;
+        if (options.fallbackBuildGate) {
+            HANDLE waits[2] = {options.fallbackBuildGate, stopEv};
+            const DWORD waited = WaitForMultipleObjects(2, waits, FALSE, 5000);
+            if (waited == WAIT_OBJECT_0 + 1) {
+                fallbackComplete.store(false, std::memory_order_release);
+                fallbackIndexing.store(false, std::memory_order_release);
+                NotifyQueryWaiters();
+                UpdateFallbackStatus();
+                return;
+            }
+        }
 
         for (const std::wstring& rootPath : roots) {
             if (WaitForSingleObject(stopEv, 0) != WAIT_TIMEOUT)
@@ -596,10 +662,16 @@ struct FileSearch::Impl {
                     UpdateFallbackStatus();
                 });
             });
+            NotifyQueryWaiters(); // let a waiting query observe progress or cancellation promptly
             UpdateFallbackStatus();
         }
 
+        // Only a build that reached the end of its roots is a complete empty or populated index.
+        // A build stopped by service takeover must wake waiters as cancelled, not as ready.
+        const bool completed = WaitForSingleObject(stopEv, 0) == WAIT_TIMEOUT;
+        fallbackComplete.store(completed, std::memory_order_release);
         fallbackIndexing.store(false, std::memory_order_release);
+        NotifyQueryWaiters();
         UpdateFallbackStatus();
     }
 
@@ -625,10 +697,45 @@ struct FileSearch::Impl {
         waitingForWsl.reset();
     }
 
+    bool WaitWithoutService(size_t& idleStreak)
+    {
+        {
+            std::lock_guard lock(statusMutex);
+            status.serviceInstalled = false;
+            status.serviceRunning = false;
+            status.serviceBuild = 0;
+            status.serviceOutdated = false;
+            if (!options.fallbackUserFolders) {
+                status.indexing = false;
+                status.files = 0;
+                status.source = Source::None;
+            } else if (status.source == Source::Service) {
+                status.source = Source::UserFolders;
+            }
+        }
+        if (options.fallbackUserFolders) {
+            StartFallback();
+            UpdateFallbackStatus();
+        }
+        // WSL snapshots are independent of the Windows file backend and of AtriumIndexer.
+        RefreshWsl();
+        HANDLE handles[2] = {stopEvent.handle, monitorWakeEvent.handle};
+        const DWORD handleCount = monitorWakeEvent.Valid() ? 2u : 1u;
+        const DWORD waited = WaitForMultipleObjects(handleCount, handles, FALSE, kMonitorBackoffMs.back());
+        if (waited == WAIT_OBJECT_0 + 1)
+            idleStreak = 0;
+        return waited == WAIT_OBJECT_0 || waited == WAIT_FAILED;
+    }
+
     void RunMonitorLoop()
     {
         size_t idleStreak = 0;
         while (WaitForSingleObject(stopEvent.handle, 0) == WAIT_TIMEOUT) {
+            if (options.disableService) {
+                if (WaitWithoutService(idleStreak))
+                    break;
+                continue;
+            }
             atrium::index::StatusReplyMsg svcStatus{};
             bool connected = false;
             {
@@ -659,11 +766,20 @@ struct FileSearch::Impl {
                     status.serviceRunning = false;
                     status.serviceBuild = 0;
                     status.serviceOutdated = false;
-                    if (status.source == Source::Service)
+                    if (!options.fallbackUserFolders) {
+                        status.indexing = false;
+                        status.files = 0;
+                        status.source = Source::None;
+                    } else if (status.source == Source::Service) {
                         status.source = Source::UserFolders;
+                    }
                 }
-                StartFallback();
-                UpdateFallbackStatus();
+                if (options.fallbackUserFolders) {
+                    StartFallback();
+                    UpdateFallbackStatus();
+                } else {
+                    StopFallback();
+                }
             }
 
             RefreshWsl();
@@ -688,6 +804,44 @@ struct FileSearch::Impl {
     {
         std::lock_guard lock(statusMutex);
         return status.source == Source::Service;
+    }
+
+    // Resolves one Windows query through Everything's fallback backends. Returns false when a newer
+    // request or shutdown made the answer obsolete; an exhausted bounded retry is a complete empty result.
+    bool ResolveQuery(const PendingQuery& req, std::vector<Result>& results, uint64_t& totalMatches)
+    {
+        if (req.text.empty() || IsWslQuery(req.text))
+            return true;
+        bool serviceRetryUsed = false;
+        for (;;) {
+            if (queryStop || req.id != latestRequestId.load(std::memory_order_acquire))
+                return false;
+            if (!options.disableService && QueryService(req, results, totalMatches))
+                return true;
+            if (!options.fallbackUserFolders)
+                return true;
+            if (!options.waitForCompleteFallback) {
+                QueryFallback(req, results, totalMatches);
+                return true;
+            }
+            if (serviceRetryUsed)
+                return true;
+            uint64_t generation = 0;
+            const FallbackWait wait = WaitForFallbackRoot(req, generation);
+            if (wait == FallbackWait::Superseded || wait == FallbackWait::Stopped)
+                return false;
+            if (wait == FallbackWait::StartFailed)
+                return true;
+            if (wait == FallbackWait::Cancelled) {
+                serviceRetryUsed = true;
+                continue;
+            }
+            if (!QueryFallback(req, results, totalMatches, generation)) {
+                serviceRetryUsed = true;
+                continue;
+            }
+            return true;
+        }
     }
 
     void RunQueryLoop()
@@ -720,10 +874,8 @@ struct FileSearch::Impl {
 
             std::vector<Result> results;
             uint64_t totalMatches = 0;
-            if (!req.text.empty() && !IsWslQuery(req.text)) {
-                if (!UseService() || !QueryService(req, results, totalMatches))
-                    QueryFallback(req, results, totalMatches);
-            }
+            if (!ResolveQuery(req, results, totalMatches))
+                continue;
 
             if (req.homes && req.id == latestRequestId.load(std::memory_order_acquire))
                 wsl::AddResults(*req.homes, req.text, std::clamp<size_t>(req.maxResults, 1, index::kMaxQueryResults), req.sortNewestFirst, results,
@@ -750,6 +902,16 @@ FileSearch::FileSearch(HWND notify, UINT message, Options options) : impl_(std::
 
 FileSearch::~FileSearch() { Stop(); }
 
+uint32_t NextSearchRequestId()
+{
+    static std::atomic<uint32_t> next{0};
+    for (;;) {
+        const uint32_t id = next.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (id != 0)
+            return id;
+    }
+}
+
 void FileSearch::Start()
 {
     std::lock_guard lock(impl_->lifecycleMutex);
@@ -772,6 +934,30 @@ void FileSearch::Start()
     impl_->started = true;
 }
 
+void FileSearch::Cancel()
+{
+    std::lock_guard lock(impl_->lifecycleMutex);
+    if (!impl_->started)
+        return;
+    if (impl_->stopEvent.Valid())
+        SetEvent(impl_->stopEvent.handle);
+    {
+        std::lock_guard qLock(impl_->queryMutex);
+        impl_->queryStop = true;
+        impl_->pendingQuery.reset();
+        impl_->waitingForWsl.reset();
+        impl_->pendingOpened.clear();
+    }
+    impl_->queryCv.notify_all();
+    {
+        std::lock_guard fallbackLock(impl_->fallbackLifecycleMutex);
+        impl_->fallbackCancelled.store(true, std::memory_order_release);
+        impl_->fallbackComplete.store(false, std::memory_order_release);
+        if (impl_->fallbackStopEvent.Valid())
+            SetEvent(impl_->fallbackStopEvent.handle);
+    }
+}
+
 void FileSearch::Stop()
 {
     std::lock_guard lock(impl_->lifecycleMutex);
@@ -787,6 +973,13 @@ void FileSearch::Stop()
         impl_->pendingOpened.clear();
     }
     impl_->queryCv.notify_all();
+    {
+        std::lock_guard fallbackLock(impl_->fallbackLifecycleMutex);
+        impl_->fallbackCancelled.store(true, std::memory_order_release);
+        impl_->fallbackComplete.store(false, std::memory_order_release);
+        if (impl_->fallbackStopEvent.Valid())
+            SetEvent(impl_->fallbackStopEvent.handle);
+    }
 
     if (impl_->monitorThread.joinable())
         impl_->monitorThread.join();
@@ -809,7 +1002,7 @@ uint32_t FileSearch::Query(std::wstring text, size_t maxResults, bool sortNewest
     constexpr ULONGLONG kWslCacheMs = 30000;
     const bool onlyWsl = IsWslQuery(text);
     const bool wantWsl = !text.empty() && includeWsl;
-    const uint32_t id = impl_->nextRequestId.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const uint32_t id = NextSearchRequestId();
     impl_->latestRequestId.store(id, std::memory_order_release);
     {
         std::lock_guard lock(impl_->queryMutex);

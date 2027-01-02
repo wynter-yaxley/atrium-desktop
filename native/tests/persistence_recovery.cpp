@@ -463,6 +463,29 @@ TEST(PersistenceRecoveryTest, SaveChromeRecord)
     EXPECT_FALSE(HasTmpFiles(dir)) << "SaveChromeRecord leaves no .tmp files";
 }
 
+TEST(PersistenceRecoveryTest, LegacySpotlightIndexerMigration)
+{
+    using namespace atrium;
+    TempDir dir(L"settings-legacy-spotlight-");
+    const fs::path path = dir.path / "settings.json";
+    ASSERT_TRUE(WriteBytes(path, R"({"version":1,"spotlight":true,"spotlightWsl":true})"));
+
+    SettingsFileState state = SettingsFileState::Missing;
+    Settings settings = LoadSettingsFrom(path.wstring(), &state);
+    EXPECT_EQ(state, SettingsFileState::Valid);
+    EXPECT_TRUE(settings.spotlightIndexer) << "a legacy file without spotlightIndexer keeps enhanced search allowed";
+    EXPECT_FALSE(settings.spotlightEverything) << "a legacy file still opts out of Everything linkage";
+
+    settings.spotlightIndexer = false;
+    ASSERT_TRUE(WriteTextFile(path.wstring(), settings.ToJson()));
+    settings = LoadSettingsFrom(path.wstring(), &state);
+    EXPECT_FALSE(settings.spotlightIndexer) << "an explicit false survives an upgrade read";
+
+    const Settings fresh = LoadSettingsFrom((dir.path / "missing.json").wstring(), &state);
+    EXPECT_EQ(state, SettingsFileState::Missing);
+    EXPECT_FALSE(fresh.spotlightIndexer) << "a new installation still defaults the new indexer switch off";
+}
+
 TEST(PersistenceRecoveryTest, UndoLeftoverRetry)
 {
     using namespace atrium;
