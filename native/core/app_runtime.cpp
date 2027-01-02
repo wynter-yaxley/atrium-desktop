@@ -246,6 +246,8 @@ void BindStartMenuCallbacks(Settings& settings)
     g_app.start->onOpenChanged = [](bool open) {
         if (g_app.winKey)
             g_app.winKey->SetStartMenuOpen(open);
+        if (!open)
+            ForBars([](Bar& bar) { bar.DismissStartMenuReveal(); });
     };
     g_app.start->onSize = [](const std::wstring& name) { g_app.server->Modify([&](Settings& s) { s.startSize = name; }); };
     g_app.start->onIcon = [](const std::wstring& name) { g_app.server->Modify([&](Settings& s) { s.startIcon = name; }); };

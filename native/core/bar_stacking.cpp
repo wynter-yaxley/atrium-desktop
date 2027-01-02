@@ -365,6 +365,7 @@ void Bar::UpdateCover()
     SetDesktopBackdropPaused(anyGame);
     if (!visible_ || taskView_.Active()) {
         covered_ = revealed_ = revealedOverGame_ = false;
+        revealedByStartMenu_ = false;
         edgeDwell_.Reset();
         leftAt_ = 0;
         KillTimer(input_, kPointerTimer);
@@ -388,6 +389,7 @@ void Bar::UpdateCover()
                 revealedOverGame_ = false;
             } else if (!revealedOverGame_ && blocked) {
                 revealed_ = false;
+                revealedByStartMenu_ = false;
                 leftAt_ = 0;
             }
         }
@@ -404,6 +406,7 @@ void Bar::UpdateCover()
     const bool draggingWindow = dodge && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     revealed_ = covered && !slidOut_ && !draggingWindow && PtInRect(&zone, p) && !(decision.knownFullScreen || FullScreenInFront(hmonitor_));
     revealedOverGame_ = false;
+    revealedByStartMenu_ = false;
     leftAt_ = 0;
     LogCoverChange(hmonitor_, mode, dodge, covered);
     if (covered)

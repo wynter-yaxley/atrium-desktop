@@ -493,13 +493,14 @@ void Bar::WatchDisplays()
     edgeDwell_.Reset();
     KillTimer(input_, kSlideTimer);
     covered_ = revealed_ = revealedOverGame_ = tucked_ = slidOut_ = scene_.tucked = false;
+    revealedByStartMenu_ = false;
     HideTooltip(), scene_.hoverKey.clear(), scene_.pointerX = scene_.pointerY = -1;
     SetRegion(false);
     Relayout();
     UpdateCover();
     // A summoned Dock stays visible long enough for the pointer to reach it.
     if (!taskView_.Active() && !BlocksEdgeReveal(hmonitor_)) {
-        revealed_ = true, revealedOverGame_ = false, leftAt_ = now, follow_.graceUntil = now + 1200;
+        revealed_ = true, revealedOverGame_ = false, revealedByStartMenu_ = false, leftAt_ = now, follow_.graceUntil = now + 1200;
         Raise();
     }
     UpdateAutoHide();
@@ -776,6 +777,19 @@ void Bar::Reveal()
         return;
     revealed_ = true;
     revealedOverGame_ = false;
+    revealedByStartMenu_ = true;
+    leftAt_ = 0;
+    UpdateAutoHide();
+}
+
+void Bar::DismissStartMenuReveal()
+{
+    if (!revealedByStartMenu_)
+        return;
+    revealedByStartMenu_ = false;
+    if (!revealed_)
+        return;
+    revealed_ = false;
     leftAt_ = 0;
     UpdateAutoHide();
 }
@@ -787,6 +801,7 @@ bool Bar::RevealOverGame()
     const ULONGLONG now = GetTickCount64();
     revealed_ = true;
     revealedOverGame_ = true;
+    revealedByStartMenu_ = false;
     leftAt_ = now;
     follow_.graceUntil = now + 2500;
     UpdateAutoHide(); // raised without activation (Raise)

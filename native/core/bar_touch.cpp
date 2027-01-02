@@ -25,6 +25,7 @@ void Bar::HandleTouchDown(HWND h, uint32_t id, POINT pt, ULONGLONG now)
     if (!revealed_) {
         revealed_ = true;
         revealedOverGame_ = false;
+        revealedByStartMenu_ = false;
         leftAt_ = 0;
         follow_.graceUntil = now + 1200;
         UpdateAutoHide();

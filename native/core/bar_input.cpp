@@ -626,6 +626,7 @@ void Bar::WatchPointer()
         edgeDwell_.Reset();
         revealed_ = true;
         revealedOverGame_ = false;
+        revealedByStartMenu_ = false;
         leftAt_ = 0;
         UpdateAutoHide();
         return;
@@ -636,6 +637,7 @@ void Bar::WatchPointer()
         revealedOverGame_ = false;
     } else if (!revealedOverGame_ && blocked) {
         revealed_ = false;
+        revealedByStartMenu_ = false;
         leftAt_ = 0;
         UpdateAutoHide();
         return;
@@ -650,6 +652,7 @@ void Bar::WatchPointer()
     else if (now - leftAt_ >= kLeaveMs) {
         revealed_ = false;
         revealedOverGame_ = false;
+        revealedByStartMenu_ = false;
         leftAt_ = 0;
         UpdateAutoHide();
     }
